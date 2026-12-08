@@ -3,7 +3,6 @@ import type { Database, Queryable } from '@punyts/statenet-pg';
 import { betaTaken } from '@punyts/statenet-pg/edge';
 import { Orgs } from '@punyts/statenet-pg/edge';
 import { OrgPolicies } from '@punyts/statenet-pg/edge';
-import { seedSettings } from '@punyts/statenet/edge';
 
 /**
  * The people of a beta on a development server (`--seed beta` or `--seed beta-full`), so each state of the beta can be
@@ -154,7 +153,7 @@ export interface SeededBeta {
  * every start; the testers' places are added or taken away to fit the scenario. `newbie` is never made: they sign in
  * fresh after a reset of the database (`npm run db:reset`)
  */
-export async function seedBeta(db: Database, options: { readonly scenario: BetaScenario; readonly slug: string; readonly places: number; readonly allowance: number; readonly budget?: number; readonly internal?: { readonly slug: string; readonly budget?: number }; readonly now?: Date }): Promise<SeededBeta> {
+export async function seedBeta(db: Database, options: { readonly scenario: BetaScenario; readonly slug: string; readonly orgName: string; readonly places: number; readonly allowance: number; readonly budget?: number; readonly internal?: { readonly slug: string; readonly budget?: number }; readonly now?: Date }): Promise<SeededBeta> {
     const now = options.now ?? new Date();
     const list = personas(options.scenario, options.allowance);
     const day = 24 * 60 * 60 * 1000;
@@ -174,7 +173,7 @@ export async function seedBeta(db: Database, options: { readonly scenario: BetaS
     const adminId = ids.get('admin') as string;
     let org = (await db.query<{ id: string }>('SELECT id::text AS id FROM org WHERE slug = $1', [options.slug])).rows[0];
     if (org === undefined) {
-        const made = await new Orgs(db).create(adminId, { name: seedSettings().betaOrgName, slug: options.slug });
+        const made = await new Orgs(db).create(adminId, { name: options.orgName, slug: options.slug });
         await new OrgPolicies(db, () => [], async () => undefined).set(adminId, made.id, { personalWorkspaces: false, ...(options.budget !== undefined && { monthlyBudget: options.budget }) });
         await db.query('UPDATE org SET created_at = $2 WHERE id = $1', [made.id, new Date(now.getTime() - 13.5 * day)]);
         await db.query('UPDATE org_member SET joined_at = $3 WHERE org_id = $1 AND user_id = $2', [made.id, adminId, new Date(now.getTime() - 13.5 * day)]);

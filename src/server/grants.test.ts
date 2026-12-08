@@ -8,6 +8,7 @@ import type { StateGrants } from '@punyts/statenet/edge';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const noBrowser: PreviewBrowser = {
     open: async () => ({ rendered: false }),
@@ -48,7 +49,7 @@ describe('Grants of state', () => {
 
     beforeAll(async () => {
         database = await edgeTestDatabase();
-        magnetic = await startPgEdge({ database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob', 'carol'], starter: 'none', browser: noBrowser, secretKey: 'a test secret key of some length' });
+        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob', 'carol'], starter: 'none', browser: noBrowser, secretKey: 'a test secret key of some length' });
         grants = magnetic.stateGrants as StateGrants;
         [alice, bob, carol] = [await signIn('alice'), await signIn('bob'), await signIn('carol')];
         [aliceId, bobId, carolId] = [await idOf(alice), await idOf(bob), await idOf(carol)];

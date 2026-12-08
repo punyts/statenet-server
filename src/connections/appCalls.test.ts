@@ -7,6 +7,7 @@ import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const silent = { info: () => undefined };
 const noBrowser: PreviewBrowser = {
@@ -49,6 +50,7 @@ describe("An app's logic calling an outside API through a connection", () => {
         apiUrl = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
         test = await edgeTestDatabase();
         magnetic = await startPgEdge({
+            systemSeed: TEST_SYSTEM_SEED,
             database: test.db,
             host: '127.0.0.1',
             port: 0,

@@ -15,6 +15,7 @@ import { THEME } from '@punyts/statenet/edge';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 /** No headless browser: these tests never preview */
 const noBrowser: PreviewBrowser = {
@@ -78,7 +79,7 @@ describe("Magnetic's own pages, edited", () => {
 
     beforeAll(async () => {
         test = await edgeTestDatabase();
-        magnetic = await startPgEdge({ database: test.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, admins: ['ops@example.com'] });
+        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, admins: ['ops@example.com'] });
         const alice = await signIn('alice');
         admin = alice.cookie;
         await magnetic.database.query("UPDATE app_user SET email = 'ops@example.com', email_verified = true WHERE id = $1", [alice.id]);

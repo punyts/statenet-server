@@ -14,7 +14,7 @@ export function workspaceDb(db: Database, workspaceId: string): WorkspaceDb {
 }
 
 /** The category of the advisory locks' reports: which kind of key, and how long the wait was */
-const LOCK_CATEGORY = 'magnetic.lock';
+const LOCK_CATEGORY = 'statenet-server.lock';
 
 /** Holds the transaction-scoped advisory lock of a key, such as the files of one app, until the transaction ends */
 export async function lockKey(tx: Queryable, key: string): Promise<void> {

@@ -1,11 +1,13 @@
-# magnetic: the browser edge over Postgres
+# statenet-server: the browser edge over Postgres
 
-Magnetic's server: the browser edge of the statenet composed over Postgres, and the `magnetic` command. This folder is
-its own git repo (`punyts/magnetic`) inside the punyts workspace; read `../CLAUDE.md` first. The edge's routes, pages
-and agent service are statenet's (`../statenet/src/edge/`); its stores are statenet-pg's (`../statenet-pg/src/edge/`);
-StateUI's workspace tables, embeddings and search are stateui-pg's (`../stateui-pg/src/`). This package composes them
-(`src/backend.ts`) and runs them (`src/cli.ts`). Design docs: `../docs/design/statenet-seed.md` (stage 5),
-`magnetic-v1.md`, `magnetic-postgres.md`, `magnetic-hosting.md`, `magnetic-m8.md`, `magnetic-beta.md`.
+A statenet provider: the browser edge of the statenet composed over Postgres, and the `statenet-server` command. It
+serves a product, the folder `--product` names (`seed/`, the system seed, and `seed.embeddings.json`); Magnetic is
+`../magnetic`. This folder is its own git repo (`punyts/statenet-server`) inside the punyts workspace; read
+`../CLAUDE.md` first. The edge's routes, pages and agent service are statenet's (`../statenet/src/edge/`); its stores
+are statenet-pg's (`../statenet-pg/src/edge/`); StateUI's workspace tables, embeddings and search are stateui-pg's
+(`../stateui-pg/src/`). This package composes them (`src/backend.ts`) and runs them (`src/cli.ts`). Design docs:
+`../docs/design/statenet-server.md`, `statenet-seed.md` (stage 5), `magnetic-v1.md`, `magnetic-postgres.md`,
+`magnetic-hosting.md`, `magnetic-m8.md`, `magnetic-beta.md`.
 
 ## Run it locally (from the workspace root)
 1. `npm run db`: Postgres in Docker on `127.0.0.1:5433` (start Docker Desktop first).
@@ -23,7 +25,9 @@ only adds what is missing.
 
 ## Tests
 - `npm test`: unit and route tests over HTTP (`src/**/*.test.ts`, `maxWorkers: 4`). Database tests use
-  `edgeTestDatabase()` (`src/testing/testDb.ts`); `roleDatabases` runs as the hosted roles.
+  `edgeTestDatabase()` (`src/testing/testDb.ts`); `roleDatabases` runs as the hosted roles. Every `startPgEdge` in a
+  test serves Magnetic: `systemSeed: TEST_SYSTEM_SEED` (`src/testing/product.ts`, `@punyts/magnetic` as a dev
+  dependency).
 - `npm run test:browser`: `src/server/*.browser.test.ts` in Chromium (`editor.browser.test.ts` fails since before
   stage 5c).
 - The Playwright suite is the workspace's `e2e/` (`npm run e2e`, `npm run e2e:typecheck`): `e2e/server.mjs` starts
@@ -38,8 +42,8 @@ only adds what is missing.
   in `../docker/*.compose.yml` in the same commit.
 - Routes are statenet's `src/edge/server/<x>Routes.ts`, chained in `startEdge.ts`; they reach storage only through
   `EdgeBackend` (`src/edge/server/backend.ts`), so statenet imports no Postgres code and not stateui-mcp.
-- Pages are StateUI apps of the system seed (owner 1, `statenet/seed/1`, built by stateui-mcp's `npm run system:build`),
-  served by statenet's `src/edge/pages/SeedPages.ts` and `src/edge/http/appPage.ts`; a person's editor is
+- Pages are StateUI apps of the product's system seed (owner 1; Magnetic's is `../magnetic/seed`, built by its
+  `npm run system:build`), served by statenet's `src/edge/pages/SeedPages.ts` and `src/edge/http/appPage.ts`; a person's editor is
   `PersonPages`. The editor's page scripts and their contracts are `src/edge/http/` and `src/edge/pages/contracts.ts`.
 - Text: statenet's `src/edge/http/text.ts` has `EN` and `DE`/`FR`/`ES` typed against it. Admin pages are English only.
 - Database: the edge's tables are statenet-pg's `edge-migrations/`; StateUI's workspace tables (parts, embeddings,
@@ -49,6 +53,6 @@ only adds what is missing.
   and the database is reset.
 - Generate UUIDs in code (`randomUUID()`), not in SQL. Logging goes through the reporter; never log secrets, prompts
   or provider response bodies.
-- The logo is statenet's `src/edge/http/logo.ts`; its art is `brand/`. The service's name, the beta's places, the
+- The logo is statenet's `src/edge/http/logo.ts`; its art is magnetic's `brand/`. The service's name, the beta's places, the
   amounts to buy, the server orgs' names and the privacy contact are settings: the system owner's dataset `settings`,
   edited on Admin, Settings (statenet's `src/edge/settings/Settings.ts`).

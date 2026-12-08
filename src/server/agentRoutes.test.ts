@@ -14,6 +14,7 @@ import { edgeTestDatabase } from '../testing/testDb.js';
 import { type ChatEntry, costOf, WEB_SEARCH_PRICE } from '@punyts/statenet/edge';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 const databases: TestDatabase[] = [];
 /** A database of its own for each server a test starts, dropped after the file */
 async function freshDb(): Promise<Database> {
@@ -124,7 +125,7 @@ describe('Agent turns', () => {
     let appId: string;
 
     beforeAll(async () => {
-        magnetic = await startPgEdge({ database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, agent: { model } });
+        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, agent: { model } });
         alice = await signIn(magnetic.origin, 'alice');
         aliceId = (await magnetic.sessions.find(alice.split('=')[1]))?.userId as string;
         const created = await fetch(`${magnetic.origin}/new`, { method: 'POST', headers: { Cookie: alice, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=Greeting+Card', redirect: 'manual' });
@@ -537,6 +538,7 @@ describe('Agent turns', () => {
 
     it('should end a turn that reaches its tool-call limit with a last answer that runs no tool', async () => {
         const limited = await startPgEdge({
+            systemSeed: TEST_SYSTEM_SEED,
             database: await freshDb(),
             host: '127.0.0.1',
             port: 0,
@@ -597,7 +599,7 @@ describe('Agent turns', () => {
     });
 
     it('should end a turn as soon as it spends the last of the budget', async () => {
-        const capped = await startPgEdge({ database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['dan'], starter: 'none', browser: noBrowser, agent: { model, budgets: { dailyPerUser: 1, monthly: 0.01 } } });
+        const capped = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['dan'], starter: 'none', browser: noBrowser, agent: { model, budgets: { dailyPerUser: 1, monthly: 0.01 } } });
         try {
             const dan = await signIn(capped.origin, 'dan');
             const made = await fetch(`${capped.origin}/new`, { method: 'POST', headers: { Cookie: dan, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=capped', redirect: 'manual' });
@@ -643,7 +645,7 @@ describe('Agent turns with web access', () => {
         categories = getCategories();
         setCategories([...categories, 'statenet.edge.*']);
         addListener(listener, ['statenet.edge.*']);
-        magnetic = await startPgEdge({ database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['erin'], starter: 'none', browser: noBrowser, agent: { model, web: 'search' } });
+        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['erin'], starter: 'none', browser: noBrowser, agent: { model, web: 'search' } });
         erin = await signIn(magnetic.origin, 'erin');
         erinId = (await magnetic.sessions.find(erin.split('=')[1]))?.userId as string;
         const created = await fetch(`${magnetic.origin}/new`, { method: 'POST', headers: { Cookie: erin, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=Web+Notes', redirect: 'manual' });
@@ -891,7 +893,7 @@ describe('Agent turns with web access', () => {
 
     it("should end a turn when the API's web calls reach the tool-call limit", async () => {
         // Arrange
-        const limited = await startPgEdge({ database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['fay'], starter: 'none', browser: noBrowser, agent: { model, web: 'fetch', limits: { toolCalls: 2, ms: 60_000, maxTokens: 1000 } } });
+        const limited = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['fay'], starter: 'none', browser: noBrowser, agent: { model, web: 'fetch', limits: { toolCalls: 2, ms: 60_000, maxTokens: 1000 } } });
         try {
             const fay = await signIn(limited.origin, 'fay');
             const made = await fetch(`${limited.origin}/new`, { method: 'POST', headers: { Cookie: fay, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=reader', redirect: 'manual' });

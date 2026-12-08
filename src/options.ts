@@ -17,6 +17,11 @@ export interface CliOptions {
     /** For migrate: the role the servers connect as, granted the tables after the migrations */
     appRole: string | undefined;
     dataDir: string;
+    /**
+     * The product the server serves: a folder with its system seed (`seed/`, owner 1: its pages, theme and settings)
+     * and that seed's vectors (`seed.embeddings.json`), such as `@punyts/magnetic`'s. Needed to serve
+     */
+    product: string | undefined;
     host: string;
     /**
      * Also serve over HTTPS on this address of the local network (docs/design/statenet-network.md, S10), with these
@@ -33,7 +38,7 @@ export interface CliOptions {
     seed: 'beta' | 'beta-full' | undefined;
     runtimeDir: string | undefined;
     publicOrigin: string | undefined;
-    /** The runtime frame's origin behind a proxy, such as https://run.magnetic.example */
+    /** The runtime frame's origin behind a proxy, such as https://run.app.example */
     runtimeOrigin: string | undefined;
     /** Runs a mock OpenID Connect provider beside the server, to try the provider sign-in without LinkedIn */
     mockProvider: boolean;
@@ -92,9 +97,10 @@ export interface CliOptions {
 
 export const DEFAULT_PORT = 4300;
 
-export const HELP_TEXT = `magnetic: the browser edge of the statenet over Postgres: sign-in, one workspace per person, live StateUI apps
+export const HELP_TEXT = `statenet-server: the browser edge of the statenet over Postgres: sign-in, one workspace per person, live StateUI apps,
+serving a product's pages (--product)
 
-Usage: magnetic [command] [options]
+Usage: statenet-server [command] [options]
 
 Commands:
   serve                  Run the server (the default)
@@ -104,7 +110,8 @@ Commands:
   reindex                Queue every part, chat and embedded record field to be embedded again with the current model, embed
                          them, then exit (after changing --embedding)
   seed-embeddings        Embed the seeds' parts and records in a database the seeds are installed in, with the
-                         current model, and write each seed's vectors beside it (<owner>.embeddings.json), then exit.
+                         current model, and write each seed's vectors beside it (<owner>.embeddings.json; the
+                         product's system seed's in its seed.embeddings.json), then exit.
                          migrate loads those files, so a server copies a seed's vectors instead of embedding them
   feedback               Print the latest bugs, comments and feature requests sent from the editor, then exit
   aggregate              Run the statenet's aggregate: the one writer of people's state, which relays link up
@@ -120,6 +127,8 @@ Options:
                          needs @huggingface/transformers), hash (word hashing, no model) or off
                          (env EDGE_EMBEDDING, default local)
   --model-cache <dir>    Where the local model is kept (env EDGE_MODEL_CACHE)
+  --product <dir>        The product to serve: a folder with its system seed (seed/) and that seed's vectors
+                         (seed.embeddings.json), such as Magnetic's (env EDGE_PRODUCT; needed to serve)
   --data-dir <dir>       Where the server keeps its own files: the secret key it makes without
                          EDGE_SECRET_KEY, and the local network's certificates (tls/). For import:
                          the data folder of an earlier, file-based Magnetic (env EDGE_DATA_DIR, default ./data)
@@ -144,11 +153,11 @@ Options:
   --agent-browser <on|off>  Whether the agent sees the app in a headless Chromium (ui_preview,
                          ui_screenshot, ui_interact) (env EDGE_AGENT_BROWSER, default on)
   --runtime-dir <dir>    The built StateUI runtime bundle (env EDGE_RUNTIME_DIR)
-  --public-origin <url>  The origin people reach the server at, such as https://magnetic.example
+  --public-origin <url>  The origin people reach the server at, such as https://app.example
                          (env EDGE_PUBLIC_ORIGIN, default the address it listens on). Redirect
                          URIs are <origin>/auth/<provider>/callback; cookies are Secure when it is HTTPS
   --runtime-origin <url> The origin people reach the app frame at behind a proxy, such as
-                         https://run.magnetic.example (env EDGE_RUNTIME_ORIGIN; needs --public-origin
+                         https://run.app.example (env EDGE_RUNTIME_ORIGIN; needs --public-origin
                          on another host). The server then answers only to these two host names
 
 Sign in with LinkedIn (environment only):
@@ -213,7 +222,7 @@ Several servers on one database (each a node of the statenet; all with one EDGE_
   --mesh-port <number>   Run as one of several servers, linking to the others and to relays on this port
                          (env EDGE_MESH_PORT; 0 for any free port). Without it the server runs alone
   --mesh-host <address>  Address the mesh binds (env EDGE_MESH_HOST, default --host)
-  --mesh-url <url>       The URL the other servers and relays reach this one's mesh at, such as ws://magnetic-2:4310
+  --mesh-url <url>       The URL the other servers and relays reach this one's mesh at, such as ws://server-2:4310
                          (env EDGE_MESH_URL, default the address it listens on); for relay-certificate, the
                          relay's, written into its certificate and listed in the directory
   --node-id <id>         This server's node id (env EDGE_NODE_ID, default its host name and a random suffix);
@@ -233,7 +242,7 @@ Several servers on one database (each a node of the statenet; all with one EDGE_
 
   --report <categories>  Reporter categories to write to stderr beside warnings and errors, comma-separated: the
                          edge's (statenet.edge.http, .signin, .agent, .pages, .billing, .scim, statenet-pg.budget,
-                         statenet-pg.storage, magnetic.lock) and the other libraries' (statenet.namespaces,
+                         statenet-pg.storage, statenet-server.lock) and the other libraries' (statenet.namespaces,
                          statenet.preview, stateui-app.*, state-sync.*); a family as <prefix>.* (env PUNYTS_REPORT)
 
   -h, --help             Show this help
@@ -268,7 +277,7 @@ const parseOrigin = (text: string): string => {
     } catch {
         throw new UsageError(`Invalid public origin: ${text}`);
     }
-    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== text.replace(/\/+$/, '')) throw new UsageError(`Invalid public origin: ${text} (a scheme and host, such as https://magnetic.example)`);
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== text.replace(/\/+$/, '')) throw new UsageError(`Invalid public origin: ${text} (a scheme and host, such as https://app.example)`);
     return url.origin;
 };
 
@@ -356,6 +365,7 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     let embedding = env['EDGE_EMBEDDING'] !== undefined ? parseEmbedding(env['EDGE_EMBEDDING']) : 'local';
     let modelCache = env['EDGE_MODEL_CACHE'];
     let dataDir = env['EDGE_DATA_DIR'] ?? './data';
+    let product = env['EDGE_PRODUCT'];
     let host = env['EDGE_HOST'] ?? '127.0.0.1';
     let networkHost = env['EDGE_NETWORK_HOST']?.trim() || undefined;
     let tlsCert = env['EDGE_TLS_CERT']?.trim() || undefined;
@@ -443,6 +453,9 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
                 break;
             case '--data-dir':
                 dataDir = value();
+                break;
+            case '--product':
+                product = value();
                 break;
             case '--host':
                 host = value();
@@ -565,7 +578,7 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     }
     for (const category of report) if (!/^(all|[a-z][a-z0-9-]*(\.[a-z0-9-]+)*(\.\*)?)$/.test(category)) throw new UsageError(`Invalid report category: ${category} (such as statenet.edge.http or stateui-app.*)`);
     if (databaseUrl !== undefined && !/^postgres(ql)?:\/\//.test(databaseUrl)) throw new UsageError('Invalid database URL: it starts with postgres://');
-    if (meshUrl !== undefined && !/^wss?:\/\/[^/]+/.test(meshUrl)) throw new UsageError(`Invalid mesh URL: ${meshUrl} (ws:// or wss://, such as ws://magnetic-2:4310)`);
+    if (meshUrl !== undefined && !/^wss?:\/\/[^/]+/.test(meshUrl)) throw new UsageError(`Invalid mesh URL: ${meshUrl} (ws:// or wss://, such as ws://server-2:4310)`);
     if (nodeId !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(nodeId)) throw new UsageError(`Invalid node id: ${nodeId} (letters, digits, '.', '_' and '-')`);
     if (relays !== undefined && meshPort === undefined) throw new UsageError('Linking up to relays (--relays) needs --mesh-port');
     if (group !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(group)) throw new UsageError(`Invalid group: ${group} (letters, digits, '.', '_' and '-')`);
@@ -588,5 +601,5 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     const network = networkHost === undefined ? undefined : { host: networkHost, ...(tlsCert !== undefined && { tlsCert }), ...(tlsKey !== undefined && { tlsKey }) };
     const relay = { ...(region !== undefined && { region }), ...(group !== undefined && { group }), ...(meshUrl !== undefined && { endpoint: meshUrl }) };
     const statenet = meshPort === undefined ? undefined : { meshPort, ...(meshHost !== undefined && { meshHost }), ...(meshUrl !== undefined && { meshUrl }), ...(nodeId !== undefined && { nodeId }), ...(region !== undefined && { region }), ...(group !== undefined && { group }), ...(relays !== undefined && { relays }) };
-    return { command, databaseUrl, migrate, appRole, aggregateRole, embedding, modelCache, dataDir, host, network, port, runtimePort, devUsers: flagUsers ?? envUsers, starter, agentBrowser, seed, runtimeDir, publicOrigin, runtimeOrigin, linkedIn, secretKey, mail, mockProvider, mockAgent, model, models, effort, agentWeb, dailyBudget, userAllowance, betaOrg, betaBudget, internalOrg, internalBudget, admins, stripe, monthlyBudget, statenet, nodeId, out, relay, report, help };
+    return { command, databaseUrl, migrate, appRole, aggregateRole, embedding, modelCache, dataDir, product, host, network, port, runtimePort, devUsers: flagUsers ?? envUsers, starter, agentBrowser, seed, runtimeDir, publicOrigin, runtimeOrigin, linkedIn, secretKey, mail, mockProvider, mockAgent, model, models, effort, agentWeb, dailyBudget, userAllowance, betaOrg, betaBudget, internalOrg, internalBudget, admins, stripe, monthlyBudget, statenet, nodeId, out, relay, report, help };
 }

@@ -10,6 +10,7 @@ import { computedRule } from '@punyts/statenet/edge';
 import { requiredMarks, saveGuard } from '@punyts/statenet/edge';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 const databases: TestDatabase[] = [];
 /** A database of its own for each server a test starts, dropped after the file */
 async function freshDb(): Promise<Database> {
@@ -78,7 +79,7 @@ describe("The editor's inspector routes", () => {
     const aliceUser = (): string => aliceId;
 
     beforeAll(async () => {
-        magnetic = await startPgEdge({ database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice'], starter: 'none', browser: noBrowser });
+        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice'], starter: 'none', browser: noBrowser });
         alice = await signIn(magnetic.origin, 'alice');
         aliceId = (await magnetic.sessions.find(alice.split('=')[1]))?.userId as string;
         tools = magnetic.toolsOf(await magnetic.workspaces.get(aliceId));

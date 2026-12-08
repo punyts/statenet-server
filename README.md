@@ -1,8 +1,9 @@
-# @punyts/magnetic
+# @punyts/statenet-server
 
-Magnetic is an AI app builder on StateUI: people sign in, describe an app, and watch an agent build it as a live
-StateUI app. This package is its server: the browser edge of `@punyts/statenet/edge` composed over Postgres, and the
-`magnetic` command the Docker image runs. The design is `docs/design/magnetic-v1.md` in the workspace.
+A statenet provider: the browser edge of `@punyts/statenet/edge` composed over Postgres, and the `statenet-server`
+command the Docker image runs. It serves a product: a folder with its system seed (`seed/`, owner 1: its pages, theme
+and settings) and that seed's vectors (`seed.embeddings.json`). Magnetic, the AI app builder, is the product
+`@punyts/magnetic`. The design is `docs/design/statenet-server.md` in the workspace.
 
 What it builds on:
 
@@ -23,20 +24,21 @@ What it builds on:
 - `chromiumAgentBrowsers()`: the agent's headless browsers, one Chromium (stateui-mcp's `SharedChromium`) with a
   context per workspace signed in as its agent, each preview a `BrowserPreview` over the workspace's hub.
 - `startPgEdge(options)`: `startEdge` over `pgEdgeBackend`, with `database`, `embedder` and `agentBrowser` beside the
-  edge's options; it answers the running edge with `database`, `index` and `similarity`.
+  edge's options (`systemSeed`, the product's system seed folder, among them); it answers the running edge with `database`, `index` and `similarity`.
 - `ALL_MIGRATIONS`: statenet-pg's, the edge's and stateui-pg's, in order. `AGGREGATE_READS`.
-- `@punyts/magnetic/testing`: `edgeTestDatabase()` and `roleDatabases(test)` (the hosted roles over a test schema).
+- `@punyts/statenet-server/testing`: `edgeTestDatabase()`, `roleDatabases(test)` (the hosted roles over a test
+  schema) and `TEST_SYSTEM_SEED` (Magnetic's system seed, which the tests serve).
 
 ## The command
 
-`magnetic [serve|migrate|import|reindex|seed-embeddings|feedback|aggregate|relay-certificate]`; `magnetic --help` lists
-every option.
+`statenet-server [serve|migrate|import|reindex|seed-embeddings|feedback|aggregate|relay-certificate]`;
+`statenet-server --help` lists every option. `serve` needs `--product <dir>` (`EDGE_PRODUCT`).
 Its environment variables are `EDGE_*`, such as `EDGE_DATABASE_URL`, `EDGE_SECRET_KEY`, `EDGE_PUBLIC_ORIGIN`;
 `EDGE_MAIL_SERVICE` names the service in the emails and is needed with `EDGE_MAIL_FROM`. The service's name, the
 beta's places, the amounts of agent use to buy, the server orgs' names and the operator and privacy contact are not
 options: they are the system owner's dataset `settings`, which admins edit on Admin, Settings (`/admin/settings`).
 
-It reports the advisory locks it holds as `magnetic.lock` (the key's kind, `files` or `errors`, and the `ms` waited).
+It reports the advisory locks it holds as `statenet-server.lock` (the key's kind, `files` or `errors`, and the `ms` waited).
 
 From the workspace root: `npm run db`, `npm run edge:build`, then `npm run edge` (dev users alice and bob, the mock
 provider and agent), `npm run edge:beta` (the beta as hosted, `docker/beta.dev.env`) or `npm run edge:live` (the

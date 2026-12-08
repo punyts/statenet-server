@@ -10,6 +10,7 @@ import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 const databases: TestDatabase[] = [];
 /** A database of its own for each server a test starts, dropped after the file */
 async function freshDb(): Promise<Database> {
@@ -145,7 +146,7 @@ describe('Magnetic sharing', () => {
 
     beforeAll(async () => {
         db = await freshDb();
-        magnetic = await startPgEdge({ database: db, host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob', 'carol'], starter: 'none', browser: noBrowser });
+        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: db, host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob', 'carol'], starter: 'none', browser: noBrowser });
         alice = await signIn(magnetic.origin, 'alice');
         bob = await signIn(magnetic.origin, 'bob');
         carol = await signIn(magnetic.origin, 'carol');

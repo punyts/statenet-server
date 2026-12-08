@@ -6,6 +6,7 @@ import { inviteMessage, memoryMailer, signInMessage } from '@punyts/statenet/edg
 import type { InviteMail, Mailer } from '@punyts/statenet/edge';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const silent = { info: () => undefined };
 const noBrowser: PreviewBrowser = {
@@ -74,7 +75,7 @@ describe('Invites emailed by the server', () => {
 
     beforeAll(async () => {
         test = await edgeTestDatabase();
-        magnetic = await startPgEdge({ database: test.db, host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice'], starter: 'none', browser: noBrowser, mailer: switchable });
+        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice'], starter: 'none', browser: noBrowser, mailer: switchable });
         const signedIn = await fetch(`${magnetic.origin}/signin/dev`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'user=alice', redirect: 'manual' });
         alice = (signedIn.headers.get('set-cookie') ?? '').split(';')[0] as string;
         aliceId = (await magnetic.sessions.find(alice.split('=')[1] as string))?.userId as string;
@@ -155,7 +156,7 @@ describe("The server's own orgs", () => {
             { slug: 'acme', kind: 'company' as const, pages: true as const, monthlyBudget: 50 },
             { slug: 'beta', kind: 'beta' as const, monthlyBudget: 500 }
         ];
-        const start = (): Promise<RunningPgEdge> => startPgEdge({ database: test.db, host: '127.0.0.1', port: 0, report: silent, starter: 'none', browser: noBrowser, mailer, admins: ['owner@example.com'], serverOrgs });
+        const start = (): Promise<RunningPgEdge> => startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, starter: 'none', browser: noBrowser, mailer, admins: ['owner@example.com'], serverOrgs });
 
         // Act: two starts, as after a deploy
         const first = await start();

@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { CHAT_SOURCE, localSecretKey, localTls, seedSettings, type ServerOrg } from '@punyts/statenet/edge';
 import { sesMailer } from '@punyts/statenet/edge';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { generateKeyPair } from '@punyts/statenet';
 import { SecretBox } from '@punyts/statenet/edge';
 import { startStatenetAggregate, StatenetAuthority } from '@punyts/statenet/node';
@@ -36,7 +36,7 @@ async function embedderOf(kind: 'local' | 'hash' | 'off', modelCache: string | u
         () => false
     );
     if (!installed) {
-        process.stderr.write('magnetic: semantic search is off: the local model needs @huggingface/transformers (npm install @huggingface/transformers -w @punyts/stateui-pg), or start with --embedding hash\n');
+        process.stderr.write('statenet-server: semantic search is off: the local model needs @huggingface/transformers (npm install @huggingface/transformers -w @punyts/stateui-pg), or start with --embedding hash\n');
         return undefined;
     }
     return localEmbedder(modelCache === undefined ? {} : { cacheDir: modelCache });
@@ -51,7 +51,7 @@ async function networkOf(network: { host: string; tlsCert?: string; tlsKey?: str
     const machine = hostname().toLowerCase();
     const names = [...new Set([network.host.toLowerCase(), machine, `${machine}.local`])].filter((name) => /^[a-z0-9.:-]+$/.test(name));
     const tls = await localTls(join(dataDir, 'tls'), machine, names);
-    if (tls.made) process.stderr.write(`magnetic: made a certificate for ${names.join(', ')}; other computers trust ${tls.authorityFile} once\n`);
+    if (tls.made) process.stderr.write(`statenet-server: made a certificate for ${names.join(', ')}; other computers trust ${tls.authorityFile} once\n`);
     return { host: network.host, key: tls.key, cert: tls.cert };
 }
 
@@ -72,43 +72,48 @@ async function main(): Promise<void> {
         return;
     }
     if (options.databaseUrl === undefined) {
-        process.stderr.write(`magnetic: a database is needed: --database-url or EDGE_DATABASE_URL (postgres://...)\n\n${HELP_TEXT}`);
+        process.stderr.write(`statenet-server: a database is needed: --database-url or EDGE_DATABASE_URL (postgres://...)\n\n${HELP_TEXT}`);
         process.exitCode = 2;
         return;
     }
     const database = createDatabase({ url: options.databaseUrl });
+    /** The product's system seed (owner 1) and the file of its vectors */
+    const product = options.product === undefined ? undefined : { seed: join(resolve(options.product), 'seed'), embeddings: join(resolve(options.product), 'seed.embeddings.json') };
+    /** Each seed's file of vectors: statenet's seeds' beside them, the product's system seed's in the product */
+    const embeddingsFileOf = (owner: string): string | undefined => (owner !== SEED_OWNERS.system ? join(SEED_DIR, `${owner}.embeddings.json`) : product?.embeddings);
     /** EDGE_SECRET_KEY, or the one this data directory keeps, made on first use */
     const secretKey = async (): Promise<string> => {
         if (options.secretKey !== undefined) return options.secretKey;
         const local = await localSecretKey(options.dataDir);
-        if (local.made) process.stderr.write(`magnetic: made a secret key in ${join(options.dataDir, 'secret-key')}; keep it, or set EDGE_SECRET_KEY\n`);
+        if (local.made) process.stderr.write(`statenet-server: made a secret key in ${join(options.dataDir, 'secret-key')}; keep it, or set EDGE_SECRET_KEY\n`);
         return local.key;
     };
     if (options.command === 'migrate') {
         try {
             const applied = await migrate(database, ALL_MIGRATIONS);
-            process.stdout.write(applied.length === 0 ? 'magnetic: the database is up to date\n' : applied.map((migration) => `magnetic: applied ${migration.owner} ${String(migration.version).padStart(4, '0')} ${migration.name}\n`).join(''));
+            process.stdout.write(applied.length === 0 ? 'statenet-server: the database is up to date\n' : applied.map((migration) => `statenet-server: applied ${migration.owner} ${String(migration.version).padStart(4, '0')} ${migration.name}\n`).join(''));
             if (options.appRole !== undefined) {
                 await grantAppRole(database, options.appRole, { readOnlyState: options.aggregateRole !== undefined });
-                process.stdout.write(`magnetic: ${options.appRole} may read and write the tables${options.aggregateRole === undefined ? '' : ", and only read people's state"}\n`);
+                process.stdout.write(`statenet-server: ${options.appRole} may read and write the tables${options.aggregateRole === undefined ? '' : ", and only read people's state"}\n`);
             }
             if (options.aggregateRole !== undefined) {
                 await grantAggregateRole(database, options.aggregateRole, AGGREGATE_READS);
                 await grantAggregateEmbeddings(database, options.aggregateRole);
-                process.stdout.write(`magnetic: ${options.aggregateRole} may write people's state\n`);
+                process.stdout.write(`statenet-server: ${options.aggregateRole} may write people's state\n`);
             }
             // The search index of the configured model is the owner's to make; the servers may not own the table
             const embedder = await embedderOf(options.embedding, options.modelCache);
             if (embedder !== undefined) {
                 await new EmbeddingIndex(database, embedder, EMBEDDING_SOURCES).ensureIndex();
-                process.stdout.write(`magnetic: the search index of ${embedder.model} is ready\n`);
+                process.stdout.write(`statenet-server: the search index of ${embedder.model} is ready\n`);
                 // The vectors the seeds ship for this model (seed-embeddings), so a server does not embed them again
                 for (const owner of Object.values(SEED_OWNERS)) {
-                    const text = await readFile(join(SEED_DIR, `${owner}.embeddings.json`), 'utf8').catch(() => undefined);
+                    const path = embeddingsFileOf(owner);
+                    const text = path === undefined ? undefined : await readFile(path, 'utf8').catch(() => undefined);
                     if (text === undefined) continue;
                     const file = JSON.parse(text) as KnownEmbeddingsFile;
                     if (file.model !== embedder.model || file.dimensions !== embedder.dimensions) continue;
-                    process.stdout.write(`magnetic: seed ${owner} has ${await loadKnownEmbeddings(database, file)} vectors of ${embedder.model}\n`);
+                    process.stdout.write(`statenet-server: seed ${owner} has ${await loadKnownEmbeddings(database, file)} vectors of ${embedder.model}\n`);
                 }
             }
         } finally {
@@ -120,8 +125,8 @@ async function main(): Promise<void> {
         try {
             await migrate(database, ALL_MIGRATIONS);
             const report = await importPeople(database, options.dataDir);
-            process.stdout.write(`magnetic: imported ${report.users} users, ${report.identities} identities, ${report.sessions} sessions, ${report.grants} links, ${report.spend} spend rows, ${report.chats} chat entries and ${report.workspaces} workspaces (${report.parts} parts, ${report.instances} instances; ${report.workspacesSkipped} already there) from ${options.dataDir}\n`);
-            for (const reason of report.skipped) process.stdout.write(`magnetic: skipped ${reason}\n`);
+            process.stdout.write(`statenet-server: imported ${report.users} users, ${report.identities} identities, ${report.sessions} sessions, ${report.grants} links, ${report.spend} spend rows, ${report.chats} chat entries and ${report.workspaces} workspaces (${report.parts} parts, ${report.instances} instances; ${report.workspacesSkipped} already there) from ${options.dataDir}\n`);
+            for (const reason of report.skipped) process.stdout.write(`statenet-server: skipped ${reason}\n`);
         } finally {
             await database.close();
         }
@@ -131,7 +136,7 @@ async function main(): Promise<void> {
         try {
             await assertMigrated(database, ALL_MIGRATIONS);
             const entries = await new Feedback(database).latest(100);
-            if (entries.length === 0) process.stdout.write('magnetic: no feedback yet\n');
+            if (entries.length === 0) process.stdout.write('statenet-server: no feedback yet\n');
             // The oldest first, so the newest ends the output
             for (const entry of entries.reverse()) {
                 process.stdout.write(`\n${entry.at.toISOString()}  ${entry.kind}  ${entry.userName}${entry.email === null ? '' : ` <${entry.email}>`}${entry.appName === null ? '' : `  in ${entry.appName} (${entry.appId})`}\n${entry.text}\n`);
@@ -165,10 +170,10 @@ async function main(): Promise<void> {
         await assertMigrated(database, ALL_MIGRATIONS);
         const reporter = createReporter({ categories: ['info', 'warning', 'error'] });
         reporter.addListener((_timestamp, category, message, details) => {
-            process.stderr.write(`[magnetic-aggregate] ${category} ${message}${details === undefined ? '' : ` ${JSON.stringify(details)}`}\n`);
+            process.stderr.write(`[statenet-server-aggregate] ${category} ${message}${details === undefined ? '' : ` ${JSON.stringify(details)}`}\n`);
         });
         // The libraries' and the edge's areas report to @punyts/core's reporter
-        listenToLibraries('magnetic-aggregate', options.report, (line) => process.stderr.write(line));
+        listenToLibraries('statenet-server-aggregate', options.report, (line) => process.stderr.write(line));
         const nodeId = statenet.nodeId ?? 'aggregate-1';
         const embed = options.embedding !== 'off';
         // its role may write only the state tables and list the relays linked to it; each save keeps the parts' read
@@ -183,7 +188,7 @@ async function main(): Promise<void> {
             ...(statenet.region === undefined ? {} : { region: statenet.region }),
             report: (message, fields) => reporter.report.info(message, fields)
         });
-        process.stderr.write(`magnetic: the statenet's aggregate ${aggregate.nodeId} listens on ${aggregate.url}\n`);
+        process.stderr.write(`statenet-server: the statenet's aggregate ${aggregate.nodeId} listens on ${aggregate.url}\n`);
         let stopping = false;
         const stop = (): void => {
             if (stopping) return;
@@ -208,7 +213,7 @@ async function main(): Promise<void> {
             await queueAllRecords(database);
             const index = new EmbeddingIndex(database, embedder, EMBEDDING_SOURCES);
             await index.drain();
-            process.stdout.write(`magnetic: everything is embedded with ${embedder.model}\n`);
+            process.stdout.write(`statenet-server: everything is embedded with ${embedder.model}\n`);
         } finally {
             await database.close();
         }
@@ -222,6 +227,8 @@ async function main(): Promise<void> {
             // The record fields models mark `embed: true`; the export keeps the seeds' only
             await queueAllRecords(database);
             for (const owner of Object.values(SEED_OWNERS)) {
+                const path = embeddingsFileOf(owner);
+                if (path === undefined) continue;
                 // The seed's workspace, from the addresses its namespaces were installed at
                 const workspaceIds = (await database.query<{ workspace_id: string }>('SELECT DISTINCT workspace_id FROM statenet_namespace WHERE address LIKE $1', [`${owner}/%`])).rows.map((row) => row.workspace_id);
                 if (workspaceIds.length === 0) throw new Error(`seed ${owner} is not installed in this database: start a server on it first`);
@@ -229,38 +236,44 @@ async function main(): Promise<void> {
                 await database.query("INSERT INTO embedding_job (workspace_id, source_kind, source_id) SELECT workspace_id, $1, kind || '/' || id FROM part WHERE workspace_id = ANY($2::uuid[])", [PART_SOURCE, workspaceIds]);
                 await index.drain();
                 const file = await exportKnownEmbeddings(database, embedder.model, embedder.dimensions, workspaceIds);
-                await writeFile(join(SEED_DIR, `${owner}.embeddings.json`), `${JSON.stringify(file)}\n`);
-                process.stdout.write(`magnetic: wrote ${Object.keys(file.vectors).length} vectors of seed ${owner}\n`);
+                await writeFile(path, `${JSON.stringify(file)}\n`);
+                process.stdout.write(`statenet-server: wrote ${Object.keys(file.vectors).length} vectors of seed ${owner}\n`);
             }
         } finally {
             await database.close();
         }
         return;
     }
+    if (product === undefined) {
+        process.stderr.write(`statenet-server: a product is needed to serve: --product or EDGE_PRODUCT (a folder with seed/)\n\n${HELP_TEXT}`);
+        process.exitCode = 2;
+        await database.close();
+        return;
+    }
     if (options.migrate) {
-        for (const migration of await migrate(database, ALL_MIGRATIONS)) process.stderr.write(`magnetic: applied ${migration.owner} ${String(migration.version).padStart(4, '0')} ${migration.name}\n`);
+        for (const migration of await migrate(database, ALL_MIGRATIONS)) process.stderr.write(`statenet-server: applied ${migration.owner} ${String(migration.version).padStart(4, '0')} ${migration.name}\n`);
     }
     const reporter = createReporter({ categories: ['info', 'warning', 'error'] });
     reporter.addListener((_timestamp, category, message, details) => {
-        process.stderr.write(`[magnetic] ${category} ${message}${details === undefined ? '' : ` ${JSON.stringify(details)}`}\n`);
+        process.stderr.write(`[statenet-server] ${category} ${message}${details === undefined ? '' : ` ${JSON.stringify(details)}`}\n`);
     });
     // The libraries' and the edge's areas report to @punyts/core's reporter
-    listenToLibraries('magnetic', options.report, (line) => process.stderr.write(line));
+    listenToLibraries('statenet-server', options.report, (line) => process.stderr.write(line));
     if (options.mockAgent && !['127.0.0.1', '::1', 'localhost'].includes(options.host.toLowerCase())) {
-        process.stderr.write('magnetic: --mock-agent is only allowed on a loopback host\n');
+        process.stderr.write('statenet-server: --mock-agent is only allowed on a loopback host\n');
         process.exitCode = 2;
         return;
     }
     let seeded: SeededBeta | undefined;
     if (options.seed !== undefined) {
         if (!['127.0.0.1', '::1', 'localhost'].includes(options.host.toLowerCase())) {
-            process.stderr.write('magnetic: --seed is only allowed on a loopback host\n');
+            process.stderr.write('statenet-server: --seed is only allowed on a loopback host\n');
             process.exitCode = 2;
             return;
         }
-        seeded = await seedBeta(database, { scenario: options.seed, slug: options.betaOrg as string, places: seedSettings().places, allowance: options.userAllowance ?? 5, ...(options.betaBudget !== undefined && { budget: options.betaBudget }), ...(options.internalOrg !== undefined && { internal: { slug: options.internalOrg, ...(options.internalBudget !== undefined && { budget: options.internalBudget }) } }) });
+        seeded = await seedBeta(database, { scenario: options.seed, slug: options.betaOrg as string, orgName: seedSettings(product.seed).betaOrgName, places: seedSettings(product.seed).places, allowance: options.userAllowance ?? 5, ...(options.betaBudget !== undefined && { budget: options.betaBudget }), ...(options.internalOrg !== undefined && { internal: { slug: options.internalOrg, ...(options.internalBudget !== undefined && { budget: options.internalBudget }) } }) });
         const { personas, testers, placesTaken, places } = seeded.made;
-        process.stderr.write(`magnetic: seeded ${options.seed}: ${personas} new personas, ${testers} new testers, ${placesTaken} of ${places} places taken\n`);
+        process.stderr.write(`statenet-server: seeded ${options.seed}: ${personas} new personas, ${testers} new testers, ${placesTaken} of ${places} places taken\n`);
     }
     const devUsers = seeded === undefined ? options.devUsers : [...new Set([...seeded.devUsers, ...options.devUsers])];
     const admins = seeded === undefined ? options.admins : [...new Set([...options.admins, seeded.adminEmail])];
@@ -277,6 +290,7 @@ async function main(): Promise<void> {
     const network = options.network === undefined ? undefined : await networkOf(options.network, options.dataDir);
     const server = await startPgEdge({
         database,
+        systemSeed: product.seed,
         ...(embedder !== undefined && { embedder }),
         host: options.host,
         ...(network !== undefined && { network }),
@@ -300,12 +314,12 @@ async function main(): Promise<void> {
         ...(serverOrgs.length > 0 && { serverOrgs }),
         agent: { ...(options.mockAgent && { model: new MockAgentModel(undefined, mockUsage) }), modelName: options.model, ...(options.models !== undefined && { models: options.models }), effort: options.effort, web: options.agentWeb, budgets: { dailyPerUser: options.dailyBudget, perUserTotal: options.userAllowance, betaOrg: options.betaOrg, monthly: options.monthlyBudget } }
     });
-    for (const provider of server.signIn.providers) process.stderr.write(`magnetic: ${provider.name} redirect URI ${server.signIn.redirectUri(provider.name)}\n`);
-    if (options.mockAgent) process.stderr.write('magnetic: agent is the scripted mock agent; no API calls\n');
-    else process.stderr.write(`magnetic: agent ${options.model} by default (${options.effort}), budget ${[options.userAllowance !== undefined && `$${options.userAllowance} per user in all${options.betaOrg !== undefined ? ` of the beta org ${options.betaOrg}` : ''}`, options.dailyBudget !== undefined && `$${options.dailyBudget} per user per day`, `$${options.monthlyBudget} per month`].filter(Boolean).join(', ')}${process.env['ANTHROPIC_API_KEY'] === undefined ? '; ANTHROPIC_API_KEY is not set, so agent turns will fail' : ''}\n`);
-    if (options.stripe !== undefined) process.stderr.write(`magnetic: agent use can be bought through Stripe; its webhook is ${server.origin}/billing/stripe\n`);
-    process.stderr.write(`magnetic: ${server.origin}\n`);
-    if (server.networkOrigin !== undefined) process.stderr.write(`magnetic: on the local network at ${server.networkOrigin}\n`);
+    for (const provider of server.signIn.providers) process.stderr.write(`statenet-server: ${provider.name} redirect URI ${server.signIn.redirectUri(provider.name)}\n`);
+    if (options.mockAgent) process.stderr.write('statenet-server: agent is the scripted mock agent; no API calls\n');
+    else process.stderr.write(`statenet-server: agent ${options.model} by default (${options.effort}), budget ${[options.userAllowance !== undefined && `$${options.userAllowance} per user in all${options.betaOrg !== undefined ? ` of the beta org ${options.betaOrg}` : ''}`, options.dailyBudget !== undefined && `$${options.dailyBudget} per user per day`, `$${options.monthlyBudget} per month`].filter(Boolean).join(', ')}${process.env['ANTHROPIC_API_KEY'] === undefined ? '; ANTHROPIC_API_KEY is not set, so agent turns will fail' : ''}\n`);
+    if (options.stripe !== undefined) process.stderr.write(`statenet-server: agent use can be bought through Stripe; its webhook is ${server.origin}/billing/stripe\n`);
+    process.stderr.write(`statenet-server: ${server.origin}\n`);
+    if (server.networkOrigin !== undefined) process.stderr.write(`statenet-server: on the local network at ${server.networkOrigin}\n`);
 
     let stopping = false;
     const stop = (): void => {
@@ -322,6 +336,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-    process.stderr.write(`magnetic: ${error instanceof Error ? error.message : String(error)}\n`);
+    process.stderr.write(`statenet-server: ${error instanceof Error ? error.message : String(error)}\n`);
     process.exit(1);
 });

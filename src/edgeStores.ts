@@ -3,14 +3,14 @@ import type { Database } from '@punyts/statenet-pg';
 import { AppMoves, OrgLifecycle, Permissions, PgEdgeDirectory, PgEditorViews, PgPendingRequests, PublishedPages, StateHeads } from '@punyts/statenet-pg/edge';
 import { PgDatasetSettings, PgWorkspaceApps, STATEUI_APP_TABLES, STATEUI_WORKSPACE_EXPORTS, STATEUI_WORKSPACE_TABLES } from '@punyts/stateui-pg';
 
-/** The stores Magnetic's own pages and checks read through, besides the ones it builds with their own settings */
-export type MagneticStores = Pick<
+/** The stores the edge's own pages and checks read through, besides the ones it builds with their own settings */
+export type PgEdgeStores = Pick<
     EdgeStores,
     'permissions' | 'directory' | 'apps' | 'datasetSettings' | 'appMoves' | 'lifecycle' | 'heads' | 'pendingRequests' | 'pages' | 'editorViews'
 >;
 
-/** Magnetic's stores over its database: statenet-pg's, with StateUI's workspace tables from @punyts/stateui-pg */
-export function magneticStores(db: Database): MagneticStores {
+/** The edge's stores over its database: statenet-pg's, with StateUI's workspace tables from @punyts/stateui-pg */
+export function pgEdgeStores(db: Database): PgEdgeStores {
     return {
         permissions: new Permissions(db),
         directory: new PgEdgeDirectory(db),

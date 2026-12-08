@@ -7,6 +7,7 @@ import { databaseExclusive } from '@punyts/statenet-pg/edge';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const noBrowser: PreviewBrowser = {
     open: async () => ({ rendered: false }),
@@ -34,7 +35,7 @@ describe('Two servers on one database, asked for the same page at once', () => {
             // Each server its own pool on the same schema, as two machines would have
             const pool = createDatabase({ url: test.url, config: { ...test.config, max: 5 } });
             pools.push(pool);
-            servers.push(await startPgEdge({ database: pool, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice'], starter: 'none', browser: noBrowser }));
+            servers.push(await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: pool, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice'], starter: 'none', browser: noBrowser }));
         }
     });
 

@@ -8,6 +8,7 @@ import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 const databases: TestDatabase[] = [];
 /** A database of its own for each server a test starts, dropped after the file */
 async function freshDb(): Promise<Database> {
@@ -75,6 +76,7 @@ describe('Signing in with an OpenID Connect provider', () => {
     beforeAll(async () => {
         provider = await startMockOidcProvider();
         magnetic = await startPgEdge({
+            systemSeed: TEST_SYSTEM_SEED,
             database: await freshDb(),
             host: '127.0.0.1',
             port: 0,
@@ -274,6 +276,7 @@ describe('Signing in with a provider that sends no nonce and takes no PKCE, as L
     beforeAll(async () => {
         provider = await startMockOidcProvider();
         magnetic = await startPgEdge({
+            systemSeed: TEST_SYSTEM_SEED,
             database: await freshDb(),
             host: '127.0.0.1',
             port: 0,

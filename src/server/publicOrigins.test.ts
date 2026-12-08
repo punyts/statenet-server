@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const noBrowser: PreviewBrowser = {
     open: async () => ({ rendered: false }),
@@ -51,6 +52,7 @@ describe('A server behind a proxy, at two public origins', () => {
         const database = await edgeTestDatabase();
         databases.push(database);
         magnetic = await startPgEdge({
+            systemSeed: TEST_SYSTEM_SEED,
             database: database.db,
             host: '127.0.0.1',
             port: 0,
@@ -133,7 +135,7 @@ describe('Starting with a runtime origin', () => {
     async function startWith(origins: { publicOrigin?: string; runtimeOrigin: string }): Promise<RunningPgEdge> {
         const database = await edgeTestDatabase();
         databases.push(database);
-        return startPgEdge({ database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, starter: 'none', browser: noBrowser, ...origins });
+        return startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, starter: 'none', browser: noBrowser, ...origins });
     }
 
     it('should refuse one without a public origin', async () => {

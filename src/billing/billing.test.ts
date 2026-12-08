@@ -5,6 +5,7 @@ import { edgeTestDatabase } from '../testing/testDb.js';
 import { signatureOf, Stripe } from '@punyts/statenet/edge';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const silent = { info: () => undefined };
 const noBrowser: PreviewBrowser = {
@@ -75,6 +76,7 @@ describe('Buying agent use after the allowance', () => {
     beforeAll(async () => {
         test = await edgeTestDatabase();
         magnetic = await startPgEdge({
+            systemSeed: TEST_SYSTEM_SEED,
             database: test.db,
             host: '127.0.0.1',
             port: 0,

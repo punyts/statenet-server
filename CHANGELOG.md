@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- **The server is statenet-server, and serves a product.** This repo was magnetic: the package is
+  `@punyts/statenet-server`, the bin `statenet-server`, and `serve` needs `--product <dir>` (`EDGE_PRODUCT`), a
+  folder with the system seed (`seed/`) and its vectors (`seed.embeddings.json`), such as `@punyts/magnetic`.
+  `migrate` loads and `seed-embeddings` writes the product's vectors there. `magneticStores` is `pgEdgeStores`,
+  `seedBeta` takes the beta org's name, and `@punyts/statenet-server/testing` adds `TEST_SYSTEM_SEED`, which every
+  route test serves. Breaking: the CLI's lines start `statenet-server:`, the locks report as `statenet-server.lock`
+  and `brand/` moved to magnetic. Tests: every route test; `reporting.test.ts`.
 - **A test for a dataset after a model change on two servers.** `statenet.test.ts` builds an app over a dataset with
   tools at server one, opens a view at server two, changes the model and writes the dataset at each server; before
   statenet's `DatasetModels.prime` fix the write at server two never finished.

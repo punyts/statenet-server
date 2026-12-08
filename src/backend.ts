@@ -37,7 +37,7 @@ import {
 } from '@punyts/statenet-pg/edge';
 import { CatalogEmbeddings, EMBEDDING_SOURCES, EmbeddingIndex, listenToPartChanges, RecordSimilarity, Search, SIMILAR_PROCEDURE, similarProcedure, similarTool, workspaceSaves } from '@punyts/stateui-pg';
 import type { Embedder } from '@punyts/stateui-pg';
-import { magneticStores } from './edgeStores.js';
+import { pgEdgeStores } from './edgeStores.js';
 import { ALL_MIGRATIONS } from './storage/db.js';
 import { pgWorkspaceStorage } from './storage/workspace/workspaceStorage.js';
 
@@ -102,7 +102,7 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
             const scimDirectory = new ScimDirectory(db, domains);
             const { betaOrg } = context.budgets;
             return {
-                ...magneticStores(db),
+                ...pgEdgeStores(db),
                 accounts: new Accounts(db),
                 sessions: new Sessions(db),
                 deviceLinks: new DeviceLinks(db),

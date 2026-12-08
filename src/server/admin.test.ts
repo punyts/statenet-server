@@ -5,6 +5,7 @@ import { Budgets } from '@punyts/statenet-pg/edge';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 /** No headless browser: these tests never preview */
 const noBrowser: PreviewBrowser = {
@@ -47,6 +48,7 @@ describe('The admin pages over HTTP', () => {
     beforeAll(async () => {
         test = await edgeTestDatabase();
         magnetic = await startPgEdge({
+            systemSeed: TEST_SYSTEM_SEED,
             database: test.db,
             host: '127.0.0.1',
             port: 0,

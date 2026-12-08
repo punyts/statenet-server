@@ -10,6 +10,7 @@ import { NO_PERSONAL_APPS, ORG_BUDGET_SPENT } from '@punyts/statenet/edge';
 import { SSO_REQUIRED } from '@punyts/statenet/edge';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const noBrowser: PreviewBrowser = {
     open: async () => ({ rendered: false }),
@@ -102,6 +103,7 @@ describe('Enterprise controls', () => {
         publicProvider = await startMockOidcProvider();
         orgProvider = await startMockOidcProvider();
         magnetic = await startPgEdge({
+            systemSeed: TEST_SYSTEM_SEED,
             database: database.db,
             host: '127.0.0.1',
             port: 0,

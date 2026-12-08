@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const noBrowser: PreviewBrowser = {
     open: async () => ({ rendered: false }),
@@ -49,7 +50,7 @@ describe('A server connected as the application role', () => {
         await grantAppRole(test.db, role);
         // The superuser of the test database takes the role for every connection, as a login of it would be
         asRole = createDatabase({ url: test.url, config: { options: `${test.config.options} -c role=${role}`, max: 5 } });
-        magnetic = await startPgEdge({ database: asRole, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'showcase', browser: noBrowser });
+        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: asRole, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'showcase', browser: noBrowser });
     }, 240_000);
 
     afterAll(async () => {

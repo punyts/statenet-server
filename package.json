@@ -1,8 +1,8 @@
 {
-    "name": "@punyts/magnetic",
+    "name": "@punyts/statenet-server",
     "version": "0.1.0",
     "private": true,
-    "description": "Magnetic, the AI app builder: the browser edge of the statenet over Postgres and its magnetic command",
+    "description": "A statenet provider: the browser edge of the statenet over Postgres and its statenet-server command, serving a product such as Magnetic (--product)",
     "type": "module",
     "main": "dist/index.js",
     "types": "dist/index.d.ts",
@@ -12,7 +12,6 @@
     },
     "files": [
         "dist",
-        "brand",
         "LICENSE",
         "README.md"
     ],
@@ -24,14 +23,15 @@
         "typecheck": "tsc -p tsconfig.json --noEmit",
         "test": "vitest run",
         "test:browser": "vitest run -c vitest.browser.config.ts",
-        "start": "node dist/cli.js",
-        "start:live": "node --env-file-if-exists=../.env dist/cli.js",
-        "start:beta": "node --env-file=../docker/beta.dev.env dist/cli.js"
+        "start": "node dist/cli.js --product ../magnetic",
+        "start:live": "node --env-file-if-exists=../.env dist/cli.js --product ../magnetic",
+        "start:beta": "node --env-file=../docker/beta.dev.env dist/cli.js --product ../magnetic"
     },
     "keywords": [
         "punyts",
+        "statenet",
         "stateui",
-        "app-builder"
+        "server"
     ],
     "author": "",
     "license": "MIT",
@@ -45,6 +45,7 @@
         "@punyts/stateui-pg": "^0.1.0"
     },
     "devDependencies": {
+        "@punyts/magnetic": "^0.1.0",
         "@types/node": "^26.1.1",
         "@types/ws": "^8.18.1",
         "playwright": "^1.61.1",
@@ -53,6 +54,6 @@
         "ws": "^8.21.1"
     },
     "bin": {
-        "magnetic": "dist/cli.js"
+        "statenet-server": "dist/cli.js"
     }
 }

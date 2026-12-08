@@ -8,6 +8,7 @@ import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
 import type { PgEdgeOptions, RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const databases: TestDatabase[] = [];
 /** A database of its own for each server a test starts, dropped after the file */
@@ -40,6 +41,7 @@ const noBrowser: PreviewBrowser = {
 
 async function start(extra: Partial<PgEdgeOptions> = {}): Promise<RunningPgEdge> {
     return startPgEdge({
+        systemSeed: TEST_SYSTEM_SEED,
         database: await freshDb(),
         host: '127.0.0.1',
         port: 0,

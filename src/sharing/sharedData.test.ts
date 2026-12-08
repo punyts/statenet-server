@@ -6,6 +6,7 @@ import { edgeTestDatabase } from '../testing/testDb.js';
 import { sharedDataFacts } from '@punyts/statenet/edge';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const silent = { info: () => undefined };
 const noBrowser: PreviewBrowser = {
@@ -51,7 +52,7 @@ describe("An app reading another owner's dataset through a share", () => {
 
     beforeAll(async () => {
         test = await edgeTestDatabase();
-        magnetic = await startPgEdge({ database: test.db, host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob', 'carol'], starter: 'none', browser: noBrowser, secretKey: 'a-test-secret-key-of-length' });
+        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob', 'carol'], starter: 'none', browser: noBrowser, secretKey: 'a-test-secret-key-of-length' });
         for (const name of ['alice', 'bob', 'carol']) {
             const signedIn = await fetch(`${magnetic.origin}/signin/dev`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `user=${name}`, redirect: 'manual' });
             const cookie = (signedIn.headers.get('set-cookie') ?? '').split(';')[0] as string;

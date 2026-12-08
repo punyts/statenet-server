@@ -6,6 +6,7 @@ import { edgeTestDatabase } from '../testing/testDb.js';
 import { listenToLibraries, routeOf } from '@punyts/statenet/edge';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const noBrowser: PreviewBrowser = {
     open: async () => ({ rendered: false }),
@@ -59,6 +60,7 @@ describe('Reporting of Magnetic', () => {
         addListener((_timestamp, category, message, details) => reported.push({ category, message, details: details as Record<string, unknown> }), ['statenet.edge.*', 'statenet-pg.*', 'statenet.namespaces']);
         test = await edgeTestDatabase();
         magnetic = await startPgEdge({
+            systemSeed: TEST_SYSTEM_SEED,
             database: test.db,
             host: '127.0.0.1',
             port: 0,

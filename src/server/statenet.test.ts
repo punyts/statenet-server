@@ -20,6 +20,7 @@ import { edgeTestDatabase, roleDatabases } from '../testing/testDb.js';
 import type { RoleDatabases } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const silent = { info: (message: string, fields?: unknown) => (process.env['STATENET_DEBUG'] === undefined ? undefined : console.log('REPORT', message, JSON.stringify(fields))) };
 const SECRET = 'statenet-test-secret-key-0123456789';
@@ -117,6 +118,7 @@ describe('several Magnetic servers on one database', () => {
 
     const start = (): Promise<RunningPgEdge> =>
         startPgEdge({
+            systemSeed: TEST_SYSTEM_SEED,
             database: roles.server,
             host: '127.0.0.1',
             port: 0,
@@ -374,6 +376,7 @@ describe('Magnetic servers in two groups', () => {
 
     const start = (group: string, relay: RelayNode): Promise<RunningPgEdge> =>
         startPgEdge({
+            systemSeed: TEST_SYSTEM_SEED,
             database: roles.server,
             host: '127.0.0.1',
             port: 0,

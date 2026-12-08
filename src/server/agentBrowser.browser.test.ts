@@ -8,6 +8,7 @@ import { AGENT_COOKIE } from '@punyts/statenet/edge';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const installed = existsSync(chromium.executablePath());
 
@@ -41,6 +42,7 @@ describe.skipIf(!installed)("The agent's shared browser (Chromium through Playwr
         databases.push(database);
         // Behind public origins, as hosted: the agent's page still loads over loopback
         magnetic = await startPgEdge({
+            systemSeed: TEST_SYSTEM_SEED,
             database: database.db,
             host: '127.0.0.1',
             port: 0,

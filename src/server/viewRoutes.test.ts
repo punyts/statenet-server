@@ -6,6 +6,7 @@ import { EDITOR_MODELS } from '@punyts/statenet/edge';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const databases: TestDatabase[] = [];
 async function freshDb(): Promise<Database> {
@@ -76,7 +77,7 @@ describe("The editor's view routes", () => {
     const appAt = async (): Promise<number> => (await get('logic')).body['revision'] as number;
 
     beforeAll(async () => {
-        magnetic = await startPgEdge({ database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice'], starter: 'none', browser: noBrowser, secretKey: 'a-test-secret-key-of-length' });
+        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice'], starter: 'none', browser: noBrowser, secretKey: 'a-test-secret-key-of-length' });
         alice = await signIn(magnetic.origin, 'alice');
         aliceId = (await magnetic.sessions.find(alice.split('=')[1]))?.userId as string;
         tools = magnetic.toolsOf(await magnetic.workspaces.get(aliceId));
