@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **The tests find Magnetic as a folder.** `TEST_SYSTEM_SEED` is `../magnetic/seed` beside this package, or the
+  `seed/` of the folder `PUNYTS_TEST_PRODUCT` names, and stops with a message when it is missing. Breaking:
+  `@punyts/magnetic` is no longer a dev dependency. Tests: every route test.
 - **The server is statenet-server, and serves a product.** This repo was magnetic: the package is
   `@punyts/statenet-server`, the bin `statenet-server`, and `serve` needs `--product <dir>` (`EDGE_PRODUCT`), a
   folder with the system seed (`seed/`) and its vectors (`seed.embeddings.json`), such as `@punyts/magnetic`.

@@ -45,7 +45,6 @@
         "@punyts/stateui-pg": "^0.1.0"
     },
     "devDependencies": {
-        "@punyts/magnetic": "^0.1.0",
         "@types/node": "^26.1.1",
         "@types/ws": "^8.18.1",
         "playwright": "^1.61.1",

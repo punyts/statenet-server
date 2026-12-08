@@ -52,7 +52,8 @@ npm test              # needs the test database; the route tests run over HTTP
 npm run test:browser  # the agent's browser and the editor in Chromium (src/server/*.browser.test.ts)
 ```
 
-The test database is `PUNYTS_TEST_DATABASE_URL`, or the one `npm run db` starts in Docker
+The tests serve Magnetic from `../magnetic` (`npm run clone:magnetic` in the workspace), or the product folder
+`PUNYTS_TEST_PRODUCT` names. The test database is `PUNYTS_TEST_DATABASE_URL`, or the one `npm run db` starts in Docker
 (`postgres://magnetic:magnetic@127.0.0.1:5433/magnetic`). The workspace's Playwright suite (`e2e/`, `npm run e2e`
 from the root) runs the edge from this package's `dist`.
 

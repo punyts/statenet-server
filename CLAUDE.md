@@ -26,8 +26,8 @@ only adds what is missing.
 ## Tests
 - `npm test`: unit and route tests over HTTP (`src/**/*.test.ts`, `maxWorkers: 4`). Database tests use
   `edgeTestDatabase()` (`src/testing/testDb.ts`); `roleDatabases` runs as the hosted roles. Every `startPgEdge` in a
-  test serves Magnetic: `systemSeed: TEST_SYSTEM_SEED` (`src/testing/product.ts`, `@punyts/magnetic` as a dev
-  dependency).
+  test serves Magnetic: `systemSeed: TEST_SYSTEM_SEED` (`src/testing/product.ts`, `../magnetic/seed`, cloned by the
+  workspace's `npm run clone:magnetic`; `PUNYTS_TEST_PRODUCT` names another product folder).
 - `npm run test:browser`: `src/server/*.browser.test.ts` in Chromium (`editor.browser.test.ts` fails since before
   stage 5c).
 - The Playwright suite is the workspace's `e2e/` (`npm run e2e`, `npm run e2e:typecheck`): `e2e/server.mjs` starts
