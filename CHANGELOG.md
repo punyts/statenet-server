@@ -4,6 +4,8 @@
 - **The owner numbers test covers the scene org.** Owner 9 maps to its fixed workspace. Covered by
 - **Owner 8 is the images org.** The owner-number test checks the images org's workspace is owner 8. Tests:
   `src/storage/ownerNumbers.test.ts`.
+- **The owner numbers test covers the icons org.** Owner 7 maps to its fixed workspace. Covered by `src/storage/ownerNumbers.test.ts`.
+- **The full-server tests wait twenty minutes for the seed owners.** A fresh database installs the icons org's 4,872 parts beside the library. `startEdge.test.ts`, `appRole.test.ts`.
 - **The owner numbers test covers the shapes org.** Owner 6 maps to its fixed workspace. Covered by
   `src/storage/ownerNumbers.test.ts`.
 - **The tests find Magnetic as a folder.** `TEST_SYSTEM_SEED` is `../magnetic/seed` beside this package, or the

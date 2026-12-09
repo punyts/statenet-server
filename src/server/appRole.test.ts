@@ -51,7 +51,7 @@ describe('A server connected as the application role', () => {
         // The superuser of the test database takes the role for every connection, as a login of it would be
         asRole = createDatabase({ url: test.url, config: { options: `${test.config.options} -c role=${role}`, max: 5 } });
         magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: asRole, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'showcase', browser: noBrowser });
-    }, 240_000);
+    }, 1_200_000);
 
     afterAll(async () => {
         await magnetic?.stop();
