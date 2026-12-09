@@ -4,10 +4,16 @@ import { grantAggregateEmbeddings } from '@punyts/stateui-pg';
 import { createTestDatabase } from '@punyts/statenet-pg/testing';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { AGGREGATE_READS, ALL_MIGRATIONS } from '../storage/db.js';
+import { ensureSystemOwners } from '../storage/systemOwners.js';
 
-/** A schema of its own in the test database (`PUNYTS_TEST_DATABASE_URL`) with the edge's tables, dropped by `drop` */
-export function edgeTestDatabase(): Promise<TestDatabase> {
-    return createTestDatabase(ALL_MIGRATIONS);
+/**
+ * A schema of its own in the test database (`PUNYTS_TEST_DATABASE_URL`) with the edge's tables and its system and
+ * seed owners, as a started server makes them, dropped by `drop`
+ */
+export async function edgeTestDatabase(): Promise<TestDatabase> {
+    const test = await createTestDatabase(ALL_MIGRATIONS);
+    await ensureSystemOwners(test.db);
+    return test;
 }
 
 /** The roles the hosted servers and the aggregate connect as, made in the test database once */

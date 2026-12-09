@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Fix: a server start makes the system and seed owners known.** `pgEdgeBackend`'s `assertReady` inserts the rows of
+  `SYSTEM_OWNERS` a database lacks (`ensureSystemOwners`) and leaves the rest as they are, so a seed owner added after
+  the database was made no longer stops the server with "No owner number is known here"; `edgeTestDatabase` does the
+  same. Covered by `src/storage/ownerNumbers.test.ts`.
 - **Each workspace keeps its bytes in `PgByteStore`.** `pgWorkspaceStorage` gives `bytes: { store, states }`; the
   collection counts references in state rows, pending requests, undo history and logged changes. Tests:
   `src/storage/workspace/workspaceStorage.test.ts`, `src/orgs/orgs.test.ts` (a moved app's bytes), `src/server/sharing.test.ts`

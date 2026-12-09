@@ -39,6 +39,7 @@ import { CatalogEmbeddings, EMBEDDING_SOURCES, EmbeddingIndex, listenToPartChang
 import type { Embedder } from '@punyts/stateui-pg';
 import { pgEdgeStores } from './edgeStores.js';
 import { ALL_MIGRATIONS } from './storage/db.js';
+import { ensureSystemOwners } from './storage/systemOwners.js';
 import { pgWorkspaceStorage } from './storage/workspace/workspaceStorage.js';
 
 const requireJson = createRequire(import.meta.url);
@@ -94,7 +95,10 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
         get embeddings() {
             return embeddings;
         },
-        assertReady: () => assertMigrated(db, ALL_MIGRATIONS),
+        assertReady: async () => {
+            await assertMigrated(db, ALL_MIGRATIONS);
+            await ensureSystemOwners(db);
+        },
         stores: (context): EdgeStores => {
             const orgs = new Orgs(db);
             const policies = new OrgPolicies(db, context.models, context.removeState);
