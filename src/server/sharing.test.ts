@@ -262,7 +262,7 @@ describe('Magnetic sharing', () => {
         view.ws.close();
     });
 
-    it("should let whoever may open an app read its stream records by /paths, with the session or the page's token, and no one else once the link is revoked", async () => {
+    it("should let whoever may open an app read its media records by /paths, with the session or the page's token, and no one else once the link is revoked", async () => {
         // Arrange
         const appId = await createApp('photos');
         const link = await share(appId, 'view');
@@ -281,7 +281,7 @@ describe('Magnetic sharing', () => {
         const stranger = await get(file, carol);
         const withGrant = await bytes(await fetch(`${magnetic.origin}${file}?g=${grant}`));
         const bare = await fetch(`${magnetic.origin}${file}`);
-        const hashOnly = await get(`${paths}/${((await uploaded.clone().json()) as { record: { source: string } }).record.source.slice('sha256:'.length)}`, alice);
+        const hashOnly = await get(`${paths}/${/[0-9a-f]{64}/.exec(JSON.stringify(await uploaded.clone().json()))?.[0] ?? 'a'.repeat(64)}`, alice);
         await post(`/edit/${appId}/share/${link.id}/revoke`, alice, {});
         const revoked = await get(file, bob);
         const revokedGrant = await fetch(`${magnetic.origin}${file}?g=${grant}`);

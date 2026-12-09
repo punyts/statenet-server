@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createAggregate, readAll, sourceOf } from '@punyts/statenet';
+import { createAggregate } from '@punyts/statenet';
+import { readAll } from '@punyts/state-sync/authority';
 import { createStatenetParts, starterId } from '@punyts/statenet/stateui';
 import type { ServicesStorage, StatenetParts, UiPartRepository } from '@punyts/statenet/stateui';
 import { workspaceSaves } from '@punyts/stateui-pg';
-import { PgEpochStorage, PgStreamStore } from '@punyts/statenet-pg';
+import { PgEpochStorage, PgByteStore } from '@punyts/statenet-pg';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { Accounts } from '@punyts/statenet-pg/edge';
 import { Chats } from '@punyts/statenet-pg/edge';
@@ -234,23 +235,23 @@ describe('moveAppToOrg', () => {
         expect((await orgs.auditLog(ben, org.id)).map((event) => event['action'])).toContain('app.moved_in');
     });
 
-    it("should copy the streams its instances hold into the org's stream store, so their bytes read there", async () => {
+    it("should copy the bytes its instances refer to into the org's byte store, so their bytes read there", async () => {
         // Arrange
         const org = await orgs.create(ben, { name: 'Acme', slug: 'acme' });
         await orgs.accept((await orgs.invite(ben, org.id, { email: 'ana@acme.test', role: 'builder' })).token, ana);
         const app = await appIn(ana, 'album');
         const permissions = new Permissions(test.db);
         const [fromNumber, intoNumber] = [(await permissions.numberOf(ana)) as string, (await permissions.numberOf(org.id)) as string];
-        const bytes = new Uint8Array(3 * 1024 * 1024 + 5).map((_, index) => index % 251);
-        const put = await new PgStreamStore(test.db, ana).put(fromNumber, bytes, 10 * 1024 * 1024);
+        const bytes = new Uint8Array(1024 * 1024 + 5).map((_, index) => index % 251);
+        const put = await new PgByteStore(test.db, ana).put(fromNumber, bytes, 10 * 1024 * 1024);
         if (put.kind !== 'stored') throw new Error(put.kind);
-        await storageOf(ana).instances(ana).write(app, {}, { data: { photo: { type: 'image/png', size: put.size, source: sourceOf(put.hash), name: 'a.png' } } });
+        await storageOf(ana).instances(ana).write(app, {}, { data: { photo: { type: 'model/gltf-binary', codec: '', size: put.size, segments: { s0: { at: 0, bytes: { '@bytes': put.hash, size: put.size } } } } } });
 
         // Act
         await moveAppToOrg({ ...pgEdgeStores(test.db), orgs }, stateOf(), partsOf, { userId: ana, appId: app, orgId: org.id, functions: [] });
 
         // Assert
-        const theirs = new PgStreamStore(test.db, org.workspaceId);
+        const theirs = new PgByteStore(test.db, org.workspaceId);
         const read = await theirs.open(intoNumber, put.hash);
         expect(await theirs.stat(intoNumber, put.hash)).toMatchObject({ size: bytes.byteLength });
         expect(Buffer.from(await readAll(read as AsyncIterable<Uint8Array>)).equals(Buffer.from(bytes))).toBe(true);

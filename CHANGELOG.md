@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Each workspace keeps its bytes in `PgByteStore`.** `pgWorkspaceStorage` gives `bytes: { store, states }`; the
+  collection counts references in state rows, pending requests, undo history and logged changes. Tests:
+  `src/storage/workspace/workspaceStorage.test.ts`, `src/orgs/orgs.test.ts` (a moved app's bytes), `src/server/sharing.test.ts`
+  (media records by `/paths`).
 - **The owner numbers test covers the scene org.** Owner 9 maps to its fixed workspace. Covered by
 - **Owner 8 is the images org.** The owner-number test checks the images org's workspace is owner 8. Tests:
   `src/storage/ownerNumbers.test.ts`.

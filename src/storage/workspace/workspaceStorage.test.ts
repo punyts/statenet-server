@@ -132,24 +132,24 @@ describe('instances', () => {
     });
 });
 
-describe('streams', () => {
-    it("should keep the workspace's streams in Postgres and list every namespace for the collection", async () => {
+describe('bytes', () => {
+    it("should keep the workspace's bytes in Postgres and list every namespace for the collection", async () => {
         // Arrange
         const app = await appOf(aliceParts.parts, 'gallery');
         await alice.instances(ALICE).write(app, {}, { data: { note: 'kept' } });
 
         // Act
-        const stored = await alice.streams.store.put(ALICE, bytesOf('hello'), 100);
-        const tooLarge = await alice.streams.store.put(ALICE, bytesOf('x'.repeat(200)), 100);
+        const stored = await alice.bytes.store.put(ALICE, bytesOf('hello'), 100);
+        const tooLarge = await alice.bytes.store.put(ALICE, bytesOf('x'.repeat(200)), 100);
         const hash = stored.kind === 'stored' ? stored.hash : '';
-        const range = await text(await alice.streams.store.open(ALICE, hash, { start: 1, end: 3 }));
-        const states = await alice.streams.states();
+        const range = await text(await alice.bytes.store.open(ALICE, hash, { start: 1, end: 3 }));
+        const states = await alice.bytes.states();
 
         // Assert
         expect(stored).toMatchObject({ kind: 'stored', size: 5 });
         expect(tooLarge.kind).toBe('too-large');
         expect(range).toBe('ell');
-        expect((await alice.streams.store.list(ALICE)).map((stream) => stream.hash)).toContain(hash);
+        expect((await alice.bytes.store.list(ALICE)).map((stored) => stored.hash)).toContain(hash);
         expect(JSON.stringify(states)).toContain('"note":"kept"');
     });
 
@@ -190,11 +190,11 @@ describe('PgUiErrorLog', () => {
 });
 
 describe('Isolation', () => {
-    it("should never show one workspace another's parts, instances or streams", async () => {
+    it("should never show one workspace another's parts, instances or bytes", async () => {
         // Arrange
         const app = await appOf(aliceParts.parts, 'private');
         await alice.instances(ALICE).write(app, {}, { data: { secret: 1 } });
-        const secret = await alice.streams.store.put(ALICE, bytesOf('secret'), 100);
+        const secret = await alice.bytes.store.put(ALICE, bytesOf('secret'), 100);
         const hash = secret.kind === 'stored' ? secret.hash : '';
 
         // Act
@@ -203,8 +203,8 @@ describe('Isolation', () => {
             byName: await bobParts.parts.findByName('apps', 'private'),
             list: (await bobParts.parts.list('apps')).map((part) => part.name),
             instance: (await bob.instances(BOB).get(app)).value,
-            bytes: await bob.streams.store.open(ALICE, hash),
-            streams: await bob.streams.store.list(ALICE)
+            bytes: await bob.bytes.store.open(ALICE, hash),
+            listed: await bob.bytes.store.list(ALICE)
         };
         const sameName = await bobParts.parts.create({
             kind: 'apps',
@@ -219,7 +219,7 @@ describe('Isolation', () => {
             list: [],
             instance: {},
             bytes: undefined,
-            streams: []
+            listed: []
         });
         expect(sameName.kind).toBe('created');
     });

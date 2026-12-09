@@ -1,7 +1,7 @@
 import { isAppId, NamespaceUiInstanceRepository, userStateAddress } from '@punyts/statenet/stateui';
 import type { AppFolderStore, OwnerNames, ServicesStorage } from '@punyts/statenet/stateui';
 import type { WorkspaceNamespaces } from '@punyts/statenet/node';
-import { PgStreamStore } from '@punyts/statenet-pg';
+import { PgByteStore } from '@punyts/statenet-pg';
 import type { Database } from '@punyts/statenet-pg';
 import { PgReleasedBodies } from '@punyts/stateui-pg';
 import { PgUiErrorLog } from './PgUiErrorLog.js';
@@ -20,7 +20,7 @@ export interface PgWorkspaceStorageOptions {
     readonly epochOf?: (address: string) => number | undefined;
 }
 
-/** What an app keeps beside its part: its preview errors; removed with the app (its streams go with the collection) */
+/** What an app keeps beside its part: its preview errors; removed with the app (its bytes go with the collection) */
 class PgAppFolderStore implements AppFolderStore {
     constructor(private readonly db: WorkspaceDb) {}
 
@@ -36,7 +36,7 @@ class PgAppFolderStore implements AppFolderStore {
 
 /**
  * One workspace's storage in Postgres, for `createServices({ storage })`: its namespaces (parts, datasets, instances)
- * through the aggregate, the bodies of released versions (`part_release`, the library's read by every workspace), the owner's stream store (stored media, `stream` and `stream_chunk`), preview errors, and what goes
+ * through the aggregate, the bodies of released versions (`part_release`, the library's read by every workspace), the owner's warm byte store (byte values, `stream` and `stream_chunk`), preview errors, and what goes
  * with an app when it is deleted.
  * Every table adapter is made for this workspace and sets it on each transaction, so row-level security shows nothing
  * of any other
@@ -47,16 +47,17 @@ export function pgWorkspaceStorage(db: Database, workspaceId: string, options: P
     return {
         namespaces,
         instances: (person) => new NamespaceUiInstanceRepository(namespaces, (appId) => userStateAddress(person, appId, options.owners), options.epochOf),
-        // The values of every state row of the workspace and its pending requests (which name records too), as the
-        // collection counts the stream records in them: state only, no logs or heads
-        streams: {
-            store: new PgStreamStore(db, workspaceId),
+        // Every value of the workspace that can hold a byte reference, as the collection counts them: its state rows,
+        // pending requests, undo history and logged changes
+        bytes: {
+            store: new PgByteStore(db, workspaceId),
             states: () =>
                 db.transaction(
                     async (tx) => {
                         const nodes = await tx.query<{ value: unknown }>('SELECT value FROM state_node WHERE workspace_id = $1 AND value IS NOT NULL', [workspaceId]);
-                        const requests = await tx.query<{ requests: unknown }>("SELECT requests FROM namespace_head WHERE workspace_id = $1 AND requests::text <> '[]'", [workspaceId]);
-                        return [...nodes.rows.map((row) => row.value), ...requests.rows.map((row) => row.requests)];
+                        const heads = await tx.query<{ requests: unknown; history: unknown }>("SELECT requests, history FROM namespace_head WHERE workspace_id = $1 AND (requests::text <> '[]' OR history::text <> '[]')", [workspaceId]);
+                        const logged = await tx.query<{ value: unknown }>("SELECT value FROM state_change WHERE workspace_id = $1 AND value::text LIKE '%\"@bytes\"%'", [workspaceId]);
+                        return [...nodes.rows.map((row) => row.value), ...heads.rows.flatMap((row) => [row.requests, row.history]), ...logged.rows.map((row) => row.value)];
                     },
                     { workspaceIds: [workspaceId] }
                 )
