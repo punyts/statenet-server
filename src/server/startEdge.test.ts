@@ -320,8 +320,8 @@ describe('Magnetic limits', () => {
             const linked = await (await magnetic.workspaces.get(session.userId)).parts.findByName('models', 'universal.role.role');
             expect(linked?.link?.version).toBeDefined();
             const themes = await magnetic.database.transaction(async (tx) => (await tx.query<{ address: string }>("SELECT address FROM namespace_head WHERE address LIKE '5/theme/%'")).rows.map((row) => row.address), { workspaceIds: [THEMES_WORKSPACE_ID] });
-            // The 23 themes and the 99 facets they are composed of (docs/design/theme-facets.md)
-            expect(themes).toHaveLength(122);
+            // The 23 themes and the 103 facets they are composed of (docs/design/theme-facets.md)
+            expect(themes).toHaveLength(126);
             const theme = await (await magnetic.workspaces.get(session.userId)).useCases.takeLibraryPart.execute({ take: 'link', from: 'themes.theme.universal.platform.fluent@^2.0.0' });
             expect(theme.kind).toBe('taken');
         } finally {
