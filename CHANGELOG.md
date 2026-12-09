@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **The owner numbers test covers the shapes org.** Owner 6 maps to its fixed workspace. Covered by
+  `src/storage/ownerNumbers.test.ts`.
 - **The tests find Magnetic as a folder.** `TEST_SYSTEM_SEED` is `../magnetic/seed` beside this package, or the
   `seed/` of the folder `PUNYTS_TEST_PRODUCT` names, and stops with a message when it is missing. Breaking:
   `@punyts/magnetic` is no longer a dev dependency. Tests: every route test.
