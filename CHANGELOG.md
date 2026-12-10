@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **Test: a server-side record copy.** `src/server/sharing.test.ts` copies a record within an owner and to another
+  owner with a view link's grant, and is refused a source it may not read.
 - **Fix: a server start makes the system and seed owners known.** `pgEdgeBackend`'s `assertReady` inserts the rows of
   `SYSTEM_OWNERS` a database lacks (`ensureSystemOwners`) and leaves the rest as they are, so a seed owner added after
   the database was made no longer stops the server with "No owner number is known here"; `edgeTestDatabase` does the

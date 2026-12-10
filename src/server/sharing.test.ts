@@ -330,6 +330,38 @@ describe('Magnetic sharing', () => {
         ]);
     });
 
+    it('should copy a media record on the server, within an owner and to another owner with a grant, and refuse a reader who may not read it', async () => {
+        // Arrange
+        const appId = await createApp('clips');
+        const link = await share(appId, 'view');
+        await get(`/s/${link.token}`, bob);
+        const page = await (await get(`/apps/${appId}`, bob)).text();
+        const paths = /data-paths="([^"]+)"/.exec(page)?.[1] as string;
+        const grant = /data-grant="([^"]+)"/.exec(page)?.[1] as string;
+        await fetch(`${magnetic.origin}${paths}/data/photo`, { method: 'POST', headers: { Cookie: alice, Origin: magnetic.origin }, body: pictureForm() });
+        const created = await (await magnetic.workspaces.get(bobId)).useCases.createPartApp.execute({ name: 'keep' });
+        if (created.kind !== 'created') throw new Error('created keep');
+        const bobPaths = /data-paths="([^"]+)"/.exec(await (await get(`/apps/${created.id}`, bob)).text())?.[1] as string;
+        const copy = (target: string, cookie: string, from: string): Promise<Response> =>
+            fetch(`${magnetic.origin}${target}`, { method: 'POST', headers: { Cookie: cookie, Origin: magnetic.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ from }) });
+        const bytes = async (response: Response): Promise<[number, boolean]> => [response.status, Buffer.from(await response.arrayBuffer()).equals(PICTURE)];
+
+        // Act
+        const same = await copy(`${paths}/data/again`, alice, `${paths}/data/photo`);
+        const across = await copy(`${bobPaths}/data/kept`, bob, `${paths}/data/photo?g=${grant}`);
+        const stranger = await copy(`${bobPaths}/data/stolen`, bob, `/paths/${paths.split('/')[2]}/instance/${appId}/data/photo`);
+        const nothing = await copy(`${paths}/data/none`, alice, `${paths}/data/missing`);
+        const againRead = await bytes(await get(`${paths}/data/again`, alice));
+        const keptRead = await bytes(await get(`${bobPaths}/data/kept`, bob));
+
+        // Assert
+        expect([same.status, across.status, stranger.status, nothing.status]).toEqual([201, 201, 404, 404]);
+        expect([againRead, keptRead]).toEqual([
+            [200, true],
+            [200, true]
+        ]);
+    });
+
     it('should refuse an upload whose bytes are not an allowed type, and keep nothing', async () => {
         // Arrange
         const appId = await createApp('refusals');
