@@ -190,6 +190,10 @@ describe('Buying and leasing a pack', () => {
         path: `${PART_KEYS[kind]}/${name}`,
         state: partState({ id: starterId(`${kind}/${name}`), kind, createdAt: '2026-12-01T00:00:00.000Z' }, { ...body, '@version': { version: '1.0.0', hash: partHash(kind, body as LibraryJsonObject) } }) as never
     });
+    const packPage = async (): Promise<Record<string, Record<string, unknown>>> => {
+        const html = await (await fetch(`${magnetic.origin}/settings/billing`, { headers: { cookie: alice.cookie } })).text();
+        return JSON.parse(/<script type="application\/json" id="page-app-data">(.*?)<\/script>/s.exec(html)?.[1] as string) as Record<string, Record<string, unknown>>;
+    };
     const buy = (pack: string, site = 'same-origin'): Promise<Response> => fetch(`${magnetic.origin}/library/buy?pack=${pack}`, { redirect: 'manual', headers: { cookie: alice.cookie, 'Sec-Fetch-Site': site } });
     const deliver = (body: string): Promise<Response> => fetch(`${magnetic.origin}/billing/stripe`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': signatureOf(body, WEBHOOK_SECRET) }, body });
     const completed = (form: URLSearchParams, session: string, subscription?: string): string =>
@@ -221,6 +225,22 @@ describe('Buying and leasing a pack', () => {
         await test.drop();
     });
 
+    it('should list the packs on offer on the Agent use page, each not held with the buy page it leaves for', async () => {
+        // Act
+        const data = await packPage();
+
+        // Assert
+        expect(data['$.data.billing']).toMatchObject({ hasPacks: true });
+        expect(Object.values(data['$.data.packs'] ?? {})).toEqual([
+            { id: 'r0', title: 'People, leased', price: '$3.00 / year', status: 'For lease' },
+            { id: 'r1', title: 'People, sold', price: '€9.00', status: 'For sale' }
+        ]);
+        expect(Object.values(data['$.data.packOffers'] ?? {})).toEqual([
+            { id: 'r0', label: 'Lease People, leased for $3.00 a year', href: `/library/buy?pack=library.bundle.common.shop.leased&w=${alice.id}` },
+            { id: 'r1', label: 'Buy People, sold for €9.00', href: `/library/buy?pack=library.bundle.common.shop.sold&w=${alice.id}` }
+        ]);
+    });
+
     it('should start a payment for a pack sold at its own price, and hold it for the workspace once paid', async () => {
         // Act
         const started = await buy('library.bundle.common.shop.sold');
@@ -233,6 +253,9 @@ describe('Buying and leasing a pack', () => {
         expect([form.get('mode'), form.get('line_items[0][price_data][currency]'), form.get('line_items[0][price_data][unit_amount]'), form.get('metadata[owner]'), form.get('metadata[licence]')]).toEqual(['payment', 'eur', '900', alice.id, 'sale']);
         expect(await magnetic.stores.packLicences.held(alice.id, `${LIBRARY_OWNER_ID}/${starterId('bundles/common.shop.sold')}`)).toBe('sale');
         expect(again.headers.get('location')).toBe('/settings/billing?error=badPack');
+        const data = await packPage();
+        expect(Object.values(data['$.data.packs'] ?? {}).map((pack) => (pack as { status: string }).status)).toEqual(['For lease', 'Yours']);
+        expect(Object.values(data['$.data.packOffers'] ?? {}).map((offer) => (offer as { label: string }).label)).toEqual(['Lease People, leased for $3.00 a year']);
     });
 
     it('should lease a pack by a yearly subscription, and end it when the subscription ends', async () => {
