@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import * as components from '@punyts/stateui-components';
+import { createFileByteStore } from '@punyts/statenet';
 import { startEdge } from '@punyts/statenet/edge';
 import type { AgentBrowsers, EdgeBackend, EdgeOptions, EdgeSearch, EdgeStores, RunningEdge } from '@punyts/statenet/edge';
 import { readStateUiLibrary } from '@punyts/statenet/stateui';
@@ -17,6 +18,7 @@ import {
     Chats,
     Connections,
     Credits,
+    PackLicences,
     databaseExclusive,
     DeviceLinks,
     Feedback,
@@ -76,6 +78,11 @@ export interface PgEdgeBackendOptions {
     readonly report?: (message: string, fields: Record<string, unknown>) => void;
     /** The agent's headless browsers (stateui-mcp's Chromium); absent, the agent has no preview tools */
     readonly agentBrowsers?: AgentBrowsers;
+    /**
+     * Where bytes no one read for 90 days are kept (docs/design/statenet-media.md, R5), each owner in a folder of its
+     * own; absent, every byte stays in Postgres
+     */
+    readonly coldBytesDir?: string;
 }
 
 /**
@@ -89,6 +96,8 @@ export interface PgEdgeBackend extends EdgeBackend {
 
 export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}): PgEdgeBackend {
     const { embedder } = options;
+    // one cold store for every workspace: its owners keep folders of their own
+    const coldBytes = options.coldBytesDir === undefined ? undefined : createFileByteStore(options.coldBytesDir);
     const embed = embedder !== undefined;
     let embeddings: PgEdgeBackend['embeddings'];
     return {
@@ -116,6 +125,7 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
                 feedback: new Feedback(db),
                 ...(betaOrg !== undefined && context.secretKey !== undefined && { beta: new Beta(db, betaOrg, () => context.budgets.allowanceUsers, context.secretKey) }),
                 credits: new Credits(db),
+                packLicences: new PackLicences(db),
                 budgets: new Budgets(db, context.budgets),
                 chats: new Chats(db, { embed }),
                 keys: new OwnerKeys(db, context.box),
@@ -146,7 +156,7 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
             patientNode: (node) => patientNode(node),
             partChanges: (source, listener, onResync) => listenToPartChanges(db, source, listener, { onResync })
         },
-        workspaceStorage: (workspaceId, storage) => pgWorkspaceStorage(db, workspaceId, storage),
+        workspaceStorage: (workspaceId, storage) => pgWorkspaceStorage(db, workspaceId, { ...storage, ...(coldBytes !== undefined && { coldBytes }) }),
         ...(embedder !== undefined && {
             search: (access, owners): EdgeSearch => {
                 const index = new EmbeddingIndex(db, embedder, EMBEDDING_SOURCES, { ...(options.report !== undefined && { report: options.report }) });
@@ -185,13 +195,14 @@ export interface RunningPgEdge extends RunningEdge {
 
 /** Starts the browser edge over a Postgres database (`pgEdgeBackend`) */
 export async function startPgEdge(options: PgEdgeOptions): Promise<RunningPgEdge> {
-    const { database, embedder, embedEveryMs, ...edge } = options;
+    const { database, embedder, embedEveryMs, coldBytesDir, ...edge } = options;
     // The agent's own Chromium only when it has one and no test gives it a browser
     const agentBrowsers = options.agentBrowser === true && options.browser === undefined ? chromiumAgentBrowsers() : undefined;
     const backend = pgEdgeBackend(database, {
         ...(embedder !== undefined && { embedder }),
         ...(embedEveryMs !== undefined && { embedEveryMs }),
         ...(agentBrowsers !== undefined && { agentBrowsers }),
+        ...(coldBytesDir !== undefined && { coldBytesDir }),
         report: (message, fields) => options.report.info(message, fields)
     });
     try {

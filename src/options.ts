@@ -10,6 +10,8 @@ export interface CliOptions {
     embedding: 'local' | 'hash' | 'off';
     /** Where the local model is kept; it is downloaded there on first use */
     modelCache: string | undefined;
+    /** Where bytes unread for 90 days move (the cold tier); absent, they stay in Postgres */
+    coldBytes: string | undefined;
     /** The Postgres database, `postgres://...`; required */
     databaseUrl: string | undefined;
     /** Applies the migrations before serving, for development */
@@ -127,6 +129,8 @@ Options:
                          needs @huggingface/transformers), hash (word hashing, no model) or off
                          (env EDGE_EMBEDDING, default local)
   --model-cache <dir>    Where the local model is kept (env EDGE_MODEL_CACHE)
+  --cold-bytes <dir>     Where bytes no one read for 90 days are kept, out of Postgres (env EDGE_COLD_BYTES;
+                         default none: every byte stays in Postgres)
   --product <dir>        The product to serve: a folder with its system seed (seed/) and that seed's vectors
                          (seed.embeddings.json), such as Magnetic's (env EDGE_PRODUCT; needed to serve)
   --data-dir <dir>       Where the server keeps its own files: the secret key it makes without
@@ -364,6 +368,7 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     let aggregateRole = env['EDGE_AGGREGATE_ROLE'] || undefined;
     let embedding = env['EDGE_EMBEDDING'] !== undefined ? parseEmbedding(env['EDGE_EMBEDDING']) : 'local';
     let modelCache = env['EDGE_MODEL_CACHE'];
+    let coldBytes = env['EDGE_COLD_BYTES'] || undefined;
     let dataDir = env['EDGE_DATA_DIR'] ?? './data';
     let product = env['EDGE_PRODUCT'];
     let host = env['EDGE_HOST'] ?? '127.0.0.1';
@@ -450,6 +455,9 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
                 break;
             case '--model-cache':
                 modelCache = value();
+                break;
+            case '--cold-bytes':
+                coldBytes = value();
                 break;
             case '--data-dir':
                 dataDir = value();
@@ -601,5 +609,5 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     const network = networkHost === undefined ? undefined : { host: networkHost, ...(tlsCert !== undefined && { tlsCert }), ...(tlsKey !== undefined && { tlsKey }) };
     const relay = { ...(region !== undefined && { region }), ...(group !== undefined && { group }), ...(meshUrl !== undefined && { endpoint: meshUrl }) };
     const statenet = meshPort === undefined ? undefined : { meshPort, ...(meshHost !== undefined && { meshHost }), ...(meshUrl !== undefined && { meshUrl }), ...(nodeId !== undefined && { nodeId }), ...(region !== undefined && { region }), ...(group !== undefined && { group }), ...(relays !== undefined && { relays }) };
-    return { command, databaseUrl, migrate, appRole, aggregateRole, embedding, modelCache, dataDir, product, host, network, port, runtimePort, devUsers: flagUsers ?? envUsers, starter, agentBrowser, seed, runtimeDir, publicOrigin, runtimeOrigin, linkedIn, secretKey, mail, mockProvider, mockAgent, model, models, effort, agentWeb, dailyBudget, userAllowance, betaOrg, betaBudget, internalOrg, internalBudget, admins, stripe, monthlyBudget, statenet, nodeId, out, relay, report, help };
+    return { command, databaseUrl, migrate, appRole, aggregateRole, embedding, modelCache, coldBytes, dataDir, product, host, network, port, runtimePort, devUsers: flagUsers ?? envUsers, starter, agentBrowser, seed, runtimeDir, publicOrigin, runtimeOrigin, linkedIn, secretKey, mail, mockProvider, mockAgent, model, models, effort, agentWeb, dailyBudget, userAllowance, betaOrg, betaBudget, internalOrg, internalBudget, admins, stripe, monthlyBudget, statenet, nodeId, out, relay, report, help };
 }

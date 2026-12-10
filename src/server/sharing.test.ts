@@ -362,6 +362,35 @@ describe('Magnetic sharing', () => {
         ]);
     });
 
+    it('should serve a raster image as one WebP picture at a width step, and refuse a width that is not one', async () => {
+        // Arrange
+        const appId = await createApp('covers');
+        const page = await (await get(`/apps/${appId}`, alice)).text();
+        const paths = /data-paths="([^"]+)"/.exec(page)?.[1] as string;
+        const view = await open(magnetic, appId, alice);
+        hello(view, namespaceOf(page));
+        const welcome = await view.next('welcome');
+        const row = Object.fromEntries(Array.from({ length: 7 }, (_, col) => [`c${col}`, col < 3 ? '#ff0000ff' : '#0000ffff']));
+        const cover = { width: 400, height: 200, block: 64, pixel: 'rgba8', pixels: Object.fromEntries(Array.from({ length: 4 }, (_, r) => [`r${r}`, row])) };
+        view.send({ type: 'change', change: { id: 'c1', op: 'set', path: '$.data.cover', value: cover, base: welcome['revision'] as number } });
+        await view.next('ack');
+        view.ws.close();
+
+        // Act
+        const sized = await get(`${paths}/data/cover?w=160`, alice);
+        const bytes = Buffer.from(await sized.arrayBuffer());
+        const again = await fetch(`${magnetic.origin}${paths}/data/cover?w=160`, { headers: { Cookie: alice, 'If-None-Match': sized.headers.get('etag') ?? '' } });
+        const odd = await get(`${paths}/data/cover?w=161`, alice);
+        const whole = await get(`${paths}/data/cover`, alice);
+
+        // Assert
+        expect(sized.status).toBe(200);
+        expect(sized.headers.get('content-type')).toBe('image/webp');
+        expect(bytes.subarray(0, 4).toString('latin1') + bytes.subarray(8, 12).toString('latin1')).toBe('RIFFWEBP');
+        expect([again.status, odd.status, whole.status]).toEqual([304, 400, 200]);
+        expect(whole.headers.get('etag')).not.toBe(sized.headers.get('etag'));
+    });
+
     it('should refuse an upload whose bytes are not an allowed type, and keep nothing', async () => {
         // Arrange
         const appId = await createApp('refusals');

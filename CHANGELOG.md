@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- **The cold tier.** `--cold-bytes <dir>` (`EDGE_COLD_BYTES`) keeps bytes no one read for 90 days in a folder,
+  under each workspace's Postgres byte store; off by default. `PgEdgeBackendOptions.coldBytesDir`.
+- **Packs bought and leased.** `pgEdgeBackend` stores pack licences (`PackLicences`). Covered by
+  `src/billing/billing.test.ts` ("Buying and leasing a pack": a sale paid at its own price and currency, a yearly lease
+  ended by its subscription, refusals).
+- **Test: raster images at a width.** `src/server/sharing.test.ts` reads a raster image as WebP at a width step, a 304
+  on its `ETag`, and a refused width.
 - **Test: a server-side record copy.** `src/server/sharing.test.ts` copies a record within an owner and to another
   owner with a view link's grant, and is refused a source it may not read.
 - **Fix: a server start makes the system and seed owners known.** `pgEdgeBackend`'s `assertReady` inserts the rows of

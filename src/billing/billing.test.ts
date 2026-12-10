@@ -6,6 +6,9 @@ import { signatureOf, Stripe } from '@punyts/statenet/edge';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
+import { LIBRARY_OWNER_ID, PART_KEYS, partState, starterId } from '@punyts/statenet/stateui';
+import { partHash } from '@punyts/stateui-app/core';
+import type { JsonObject as LibraryJsonObject } from '@punyts/stateui-app/core';
 
 const silent = { info: () => undefined };
 const noBrowser: PreviewBrowser = {
@@ -167,5 +170,114 @@ describe('Buying agent use after the allowance', () => {
         expect((await magnetic.budgets.spent(alice.id)).bought).toBe(0);
         expect(Object.values((await page())['$.data.payments'] ?? {})).toContainEqual(expect.objectContaining({ what: 'Refund', amount: '−$10.00' }));
         expect(await magnetic.budgets.check(alice.id)).toContain('your $5 of agent use');
+    });
+});
+
+describe('Buying and leasing a pack', () => {
+    let test: TestDatabase;
+    let magnetic: RunningPgEdge;
+    let alice: { id: string; cookie: string };
+    const asked: URLSearchParams[] = [];
+    const PERSON = { summary: 'A person', purposes: ['keep the people an owner deals with'], fields: { name: { type: 'string' } } };
+    const SOLD = { title: 'People, sold', summary: 'The people an owner deals with', sources: ['Ours'], parts: { models: ['common.shop.person'] }, terms: { licence: 'sale', price: { amount: 900, currency: 'EUR' } } };
+    const LEASED = { title: 'People, leased', summary: 'The people an owner deals with', sources: ['Ours'], parts: { models: ['common.shop.person'] }, terms: { licence: 'lease', price: { amount: 300, currency: 'USD', period: 'year' } } };
+
+    const fakeStripe: typeof fetch = async (_url, init) => {
+        asked.push(new URLSearchParams(String(init?.body ?? '')));
+        return new Response(JSON.stringify({ id: `cs_pack_${asked.length}`, url: `https://checkout.stripe.com/c/pay/cs_pack_${asked.length}` }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    const released = (kind: 'models' | 'bundles', name: string, body: Record<string, unknown>) => ({
+        path: `${PART_KEYS[kind]}/${name}`,
+        state: partState({ id: starterId(`${kind}/${name}`), kind, createdAt: '2026-12-01T00:00:00.000Z' }, { ...body, '@version': { version: '1.0.0', hash: partHash(kind, body as LibraryJsonObject) } }) as never
+    });
+    const buy = (pack: string, site = 'same-origin'): Promise<Response> => fetch(`${magnetic.origin}/library/buy?pack=${pack}`, { redirect: 'manual', headers: { cookie: alice.cookie, 'Sec-Fetch-Site': site } });
+    const deliver = (body: string): Promise<Response> => fetch(`${magnetic.origin}/billing/stripe`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': signatureOf(body, WEBHOOK_SECRET) }, body });
+    const completed = (form: URLSearchParams, session: string, subscription?: string): string =>
+        JSON.stringify({ id: `evt_${session}`, type: 'checkout.session.completed', data: { object: { id: session, payment_status: 'paid', currency: form.get('line_items[0][price_data][currency]'), amount_total: Number(form.get('line_items[0][price_data][unit_amount]')), payment_intent: `pi_${session}`, ...(subscription !== undefined && { subscription }), metadata: { owner: form.get('metadata[owner]'), pack: form.get('metadata[pack]'), licence: form.get('metadata[licence]'), user_id: form.get('metadata[user_id]') } } } });
+
+    beforeAll(async () => {
+        test = await edgeTestDatabase();
+        magnetic = await startPgEdge({
+            systemSeed: TEST_SYSTEM_SEED,
+            database: test.db,
+            host: '127.0.0.1',
+            port: 0,
+            report: silent,
+            devUsers: ['alice'],
+            starter: 'none',
+            browser: noBrowser,
+            payments: { stripe: { secretKey: 'sk_test_unit', webhookSecret: WEBHOOK_SECRET, fetch: fakeStripe } }
+        });
+        const signedIn = await fetch(`${magnetic.origin}/signin/dev`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'user=alice', redirect: 'manual' });
+        const cookie = (signedIn.headers.get('set-cookie') ?? '').split(';')[0] as string;
+        alice = { cookie, id: (await magnetic.sessions.find(cookie.split('=')[1] as string))?.userId as string };
+        // the library is a workspace of its own on the edge: its parts installed as a seed of its own
+        const library = (await magnetic.workspaces.get(LIBRARY_OWNER_ID)).parts as unknown as { installSeed(load: () => Promise<never[]>, options: { update: boolean }): Promise<unknown> };
+        await library.installSeed(async () => [released('bundles', 'common.shop.leased', LEASED), released('bundles', 'common.shop.sold', SOLD), released('models', 'common.shop.person', PERSON)] as never[], { update: true });
+    }, 60_000);
+
+    afterAll(async () => {
+        await magnetic.stop();
+        await test.drop();
+    });
+
+    it('should start a payment for a pack sold at its own price, and hold it for the workspace once paid', async () => {
+        // Act
+        const started = await buy('library.bundle.common.shop.sold');
+        const form = asked[0] as URLSearchParams;
+        expect((await deliver(completed(form, 'cs_pack_1'))).status).toBe(200);
+        const again = await buy('library.bundle.common.shop.sold');
+
+        // Assert
+        expect(started.headers.get('location')).toBe('https://checkout.stripe.com/c/pay/cs_pack_1');
+        expect([form.get('mode'), form.get('line_items[0][price_data][currency]'), form.get('line_items[0][price_data][unit_amount]'), form.get('metadata[owner]'), form.get('metadata[licence]')]).toEqual(['payment', 'eur', '900', alice.id, 'sale']);
+        expect(await magnetic.stores.packLicences.held(alice.id, `${LIBRARY_OWNER_ID}/${starterId('bundles/common.shop.sold')}`)).toBe('sale');
+        expect(again.headers.get('location')).toBe('/settings/billing?error=badPack');
+    });
+
+    it('should lease a pack by a yearly subscription, and end it when the subscription ends', async () => {
+        // Arrange
+        await buy('library.bundle.common.shop.leased');
+        const form = asked[1] as URLSearchParams;
+        const key = `${LIBRARY_OWNER_ID}/${starterId('bundles/common.shop.leased')}`;
+
+        // Act
+        await deliver(completed(form, 'cs_pack_2', 'sub_1'));
+        const during = await magnetic.stores.packLicences.held(alice.id, key);
+        await deliver(JSON.stringify({ id: 'evt_sub_1', type: 'customer.subscription.deleted', data: { object: { id: 'sub_1', metadata: { owner: alice.id, pack: key } } } }));
+
+        // Assert
+        expect([form.get('mode'), form.get('line_items[0][price_data][recurring][interval]'), form.get('subscription_data[metadata][pack]')]).toEqual(['subscription', 'year', key]);
+        expect(during).toBe('lease');
+        expect(await magnetic.stores.packLicences.held(alice.id, key)).toBeUndefined();
+    });
+
+    it('should take a refunded pack back, and keep a lease ended whose end came before its checkout', async () => {
+        // Arrange
+        const sold = `${LIBRARY_OWNER_ID}/${starterId('bundles/common.shop.sold')}`;
+        const leased = `${LIBRARY_OWNER_ID}/${starterId('bundles/common.shop.leased')}`;
+        const ended = JSON.stringify({ id: 'evt_sub_2', type: 'customer.subscription.deleted', data: { object: { id: 'sub_2', metadata: { owner: alice.id, pack: leased } } } });
+
+        // Act
+        await deliver(JSON.stringify({ id: 'evt_r_pack', type: 'charge.refunded', data: { object: { id: 'ch_pack', currency: 'eur', payment_intent: 'pi_cs_pack_1', amount_refunded: 900 } } }));
+        await deliver(ended);
+        await deliver(completed(asked[1] as URLSearchParams, 'cs_pack_late', 'sub_2'));
+
+        // Assert
+        expect(await magnetic.stores.packLicences.held(alice.id, sold)).toBeUndefined();
+        expect(await magnetic.stores.packLicences.held(alice.id, leased)).toBeUndefined();
+    });
+
+    it('should refuse a pack that is not sold, a workspace the person does not manage and another site', async () => {
+        // Act
+        const answers = await Promise.all([
+            buy('library.model.common.shop.person'),
+            fetch(`${magnetic.origin}/library/buy?pack=library.bundle.common.shop.sold&w=00000000-0000-4000-8000-000000000999`, { redirect: 'manual', headers: { cookie: alice.cookie, 'Sec-Fetch-Site': 'same-origin' } }),
+            buy('library.bundle.common.shop.leased', 'cross-site')
+        ]);
+
+        // Assert
+        expect(answers.map((answer) => answer.headers.get('location'))).toEqual(['/settings/billing?error=badPack', '/settings/billing?error=badPack', '/settings/billing?error=badPack']);
+        expect(asked).toHaveLength(2);
     });
 });

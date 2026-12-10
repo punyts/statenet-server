@@ -292,6 +292,7 @@ async function main(): Promise<void> {
         database,
         systemSeed: product.seed,
         ...(embedder !== undefined && { embedder }),
+        ...(options.coldBytes !== undefined && { coldBytesDir: options.coldBytes }),
         host: options.host,
         ...(network !== undefined && { network }),
         port: options.port,
