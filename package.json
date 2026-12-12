@@ -34,7 +34,7 @@
         "server"
     ],
     "author": "",
-    "license": "MIT",
+    "license": "FSL-1.1-ALv2",
     "dependencies": {
         "@punyts/core": "^1.0.0",
         "@punyts/state-sync": "^0.8.0",

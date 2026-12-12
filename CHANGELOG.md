@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **Licensed under FSL-1.1-ALv2 instead of MIT.** The Functional Source License 1.1 allows any use except a competing
+  product or service, and each release becomes Apache-2.0 two years after it is made available. Releases before this
+  one remain under MIT. Breaking.
 - **The cold tier.** `--cold-bytes <dir>` (`EDGE_COLD_BYTES`) keeps bytes no one read for 90 days in a folder,
   under each workspace's Postgres byte store; off by default. `PgEdgeBackendOptions.coldBytesDir`.
 - **Packs bought and leased.** `pgEdgeBackend` stores pack licences (`PackLicences`). Covered by
