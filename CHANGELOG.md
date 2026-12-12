@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **Seed vectors come from `seedEmbeddingsFileOf`.** `migrate` and `seed-embeddings` read and write each seed's
+  vectors where statenet says they are, so the showcase's and the shapes org's sit beside their seeds in
+  stateui-components and stateui-2d. Covered by the route tests.
 - **Licensed under FSL-1.1-ALv2 instead of MIT.** The Functional Source License 1.1 allows any use except a competing
   product or service, and each release becomes Apache-2.0 two years after it is made available. Releases before this
   one remain under MIT. Breaking.

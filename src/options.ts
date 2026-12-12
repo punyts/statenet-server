@@ -112,8 +112,8 @@ Commands:
   reindex                Queue every part, chat and embedded record field to be embedded again with the current model, embed
                          them, then exit (after changing --embedding)
   seed-embeddings        Embed the seeds' parts and records in a database the seeds are installed in, with the
-                         current model, and write each seed's vectors beside it (<owner>.embeddings.json; the
-                         product's system seed's in its seed.embeddings.json), then exit.
+                         current model, and write each seed's vectors beside it (statenet's seed/<owner>.embeddings.json,
+                         a library's or the product's seed.embeddings.json), then exit.
                          migrate loads those files, so a server copies a seed's vectors instead of embedding them
   feedback               Print the latest bugs, comments and feature requests sent from the editor, then exit
   aggregate              Run the statenet's aggregate: the one writer of people's state, which relays link up

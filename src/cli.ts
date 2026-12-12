@@ -14,7 +14,7 @@ import { linkedInProvider } from '@punyts/statenet/edge';
 import { startPgEdge } from './backend.js';
 import { EMBEDDING_SOURCES, EmbeddingIndex, exportKnownEmbeddings, grantAggregateEmbeddings, hashEmbedder, loadKnownEmbeddings, localEmbedder, PART_SOURCE, queueAllRecords, workspaceSaves } from '@punyts/stateui-pg';
 import type { KnownEmbeddingsFile } from '@punyts/stateui-pg';
-import { SEED_DIR, SEED_OWNERS } from '@punyts/statenet';
+import { SEED_OWNERS, seedEmbeddingsFileOf } from '@punyts/statenet';
 import { aggregateStorage, assertMigrated, createDatabase, grantAggregateRole, grantAppRole, migrate, PgAuthorityKeys, PgDirectory } from '@punyts/statenet-pg';
 import type { Embedder } from '@punyts/stateui-pg';
 import { Feedback } from '@punyts/statenet-pg/edge';
@@ -79,8 +79,8 @@ async function main(): Promise<void> {
     const database = createDatabase({ url: options.databaseUrl });
     /** The product's system seed (owner 1) and the file of its vectors */
     const product = options.product === undefined ? undefined : { seed: join(resolve(options.product), 'seed'), embeddings: join(resolve(options.product), 'seed.embeddings.json') };
-    /** Each seed's file of vectors: statenet's seeds' beside them, the product's system seed's in the product */
-    const embeddingsFileOf = (owner: string): string | undefined => (owner !== SEED_OWNERS.system ? join(SEED_DIR, `${owner}.embeddings.json`) : product?.embeddings);
+    /** Each seed's file of vectors: beside its seed (`seedEmbeddingsFileOf`), the product's system seed's in the product */
+    const embeddingsFileOf = (owner: string): string | undefined => (owner !== SEED_OWNERS.system ? seedEmbeddingsFileOf(owner) : product?.embeddings);
     /** EDGE_SECRET_KEY, or the one this data directory keeps, made on first use */
     const secretKey = async (): Promise<string> => {
         if (options.secretKey !== undefined) return options.secretKey;
