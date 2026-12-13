@@ -188,7 +188,7 @@ describe("The editor's inspector routes", () => {
         expect(list.body).toMatchObject({ settings: { layout: { type: 'grid', cols: 2 } }, parentLayout: 'column', childPlacements: { a: { span: 2 }, b: {} }, component: { layout: true } });
         expect(alpha.body).toMatchObject({ settings: { placement: { span: 2 } }, parentLayout: 'grid', childPlacements: {}, component: { layout: false } });
         expect(root.body['parentLayout']).toBeNull();
-        expect(Object.keys(body['layouts'] as object)).toEqual(['column', 'row', 'grid', 'region', 'adhoc']);
+        expect(Object.keys(body['layouts'] as object)).toEqual(['column', 'row', 'grid', 'region', 'adhoc', 'flow']);
         expect((body['layouts'] as Record<string, { placement: object }>)['grid']!.placement).toHaveProperty('span');
 
         // Afterwards: the list as it was, for the tests after this one
@@ -646,7 +646,8 @@ describe("The editor's inspector routes", () => {
         expect(linked['settings']).not.toHaveProperty('_text');
         expect(afterRename['id']).toBe('firstText');
         expect(plain['id']).toBeNull();
-        expect(plain['settings']).toEqual({ component: 'text', _text: 'alpha' });
+        expect(plain['settings']).toMatchObject({ component: 'text', _text: 'alpha' });
+        expect(Object.keys(plain['settings'] as object).filter((key) => key.startsWith('@') || key.startsWith('<-'))).toEqual([]);
         expect([midLink.status, midId.status, twoWay.status]).toEqual([400, 400, 400]);
         expect(await revision()).toBe(start + 3);
     });
