@@ -302,7 +302,7 @@ describe('Magnetic limits', () => {
             const home = await homeOf(magnetic, cookie);
 
             // Assert
-            expect(home.apps.map((app) => app.name).sort()).toEqual(['component-showcase', 'lumen-desktop', 'northwind-ops', 'shape-showcase-engineering', 'shape-showcase-mechanical', 'shape-showcase-places', 'shape-showcase-software', 'tide-admin', 'tide-store']);
+            expect(home.apps.map((app) => app.name).sort()).toEqual(['component-showcase', 'lumen-desktop', 'northwind-ops', 'shape-showcase-clipart', 'shape-showcase-engineering', 'shape-showcase-infographics', 'shape-showcase-mechanical', 'shape-showcase-places', 'shape-showcase-software', 'tide-admin', 'tide-store']);
             const seeded = await magnetic.database.transaction(async (tx) => (await tx.query<{ address: string }>("SELECT address FROM namespace_head WHERE address LIKE '2/component/%' OR address LIKE '3/component/%' ORDER BY address COLLATE \"C\"")).rows.map((row) => row.address), { workspaceIds: [DEMO_WORKSPACE_ID, SHOWCASE_WORKSPACE_ID] });
             expect(seeded).toEqual(expect.arrayContaining(['2/component/tide-store', '2/component/northwind-ops', '3/component/component-showcase']));
             const library = await magnetic.database.transaction(async (tx) => (await tx.query<{ address: string; revision: string }>("SELECT address, revision FROM namespace_head WHERE address LIKE '4/%' AND address NOT LIKE '4/system/%' ORDER BY address COLLATE \"C\"")).rows, { workspaceIds: [LIBRARY_WORKSPACE_ID] });
