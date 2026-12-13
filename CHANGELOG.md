@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Two more shape showcase starters.** `shape-showcase-work` and `shape-showcase-world` install with the others. Test: `src/server/startEdge.test.ts`.
 - **Seed vectors come from `seedEmbeddingsFileOf`.** `migrate` and `seed-embeddings` read and write each seed's
   vectors where statenet says they are, so the showcase's and the shapes org's sit beside their seeds in
   stateui-components and stateui-2d. Covered by the route tests.
