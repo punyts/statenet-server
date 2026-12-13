@@ -129,9 +129,12 @@ describe("The editor's inspector routes", () => {
         expect(served.status).toBe(200);
         expect(body.fallback).toBeUndefined();
         expect(Object.keys(stage.children)).toEqual(expect.arrayContaining(['nameCorner', 'shareCorner', 'rail', 'zoom', 'chat', 'chatBar', 'library', 'inspector', 'share', 'prefs']));
-        // The library is a panel of its own beside the rail; the inspector keeps Properties and State
+        // The blocks are a modal with a tab per layer and a grid of cards, each an icon and a name; the inspector keeps Properties and State
         expect(Object.keys((stage.children['inspector'] as Node).children['tabs']!.children)).toEqual(['properties', 'state']);
-        expect((stage.children['library'] as Node).children['body']!.children['cards']).toMatchObject({ component: 'list', row: { component: 'card', draggable: true } });
+        const library = stage.children['library'] as Node & { component: string; body: Node & { children: Record<string, Node & Record<string, unknown>> } };
+        expect(library.component).toBe('modal');
+        expect(Object.keys(library.body.children['layer']!['options'] as object)).toEqual(['components', 'screens', 'themes', 'data', 'logic']);
+        expect(library.body.children['cards']).toMatchObject({ component: 'recordGrid', row: { component: 'card', draggable: true, media: { children: { icon: { component: 'icon', '<-name': '$row.icon' } } } } });
         expect(typeof body.icons).toBe('object');
         // The editor's own icons come with its document, not with the icon set
         const own = Object.keys((body.document.icons ?? {}) as object);

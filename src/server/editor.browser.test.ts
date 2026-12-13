@@ -156,8 +156,6 @@ describe.skipIf(!installed)("The editor's inspector in a browser (Chromium throu
         const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
         const [name, value] = alice.split('=') as [string, string];
         await context.addCookies([{ name, value, url: magnetic.origin }]);
-        // The library opens over the canvas, and over the app's left side, so the tests start with it closed
-        await context.addInitScript(() => localStorage.setItem('magnetic.library', '0'));
         page = await context.newPage();
         await page.goto(`${magnetic.origin}/edit/${appId}`);
         editor = page.locator('#editor');

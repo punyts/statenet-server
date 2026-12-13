@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Route tests for the editor's blocks.** `src/server/blocksRoutes.test.ts` starts a server with the library and lists each layer's blocks with their icons. It makes a theme preset the app's default theme and binds a library dataset once. `src/server/inspectRoutes.test.ts` checks the Blocks modal's tree. The editor's browser test no longer sets `magnetic.library`.
 - **Two more shape showcase starters.** `shape-showcase-work` and `shape-showcase-world` install with the others. Test: `src/server/startEdge.test.ts`.
 - **Seed vectors come from `seedEmbeddingsFileOf`.** `migrate` and `seed-embeddings` read and write each seed's
   vectors where statenet says they are, so the showcase's and the shapes org's sit beside their seeds in
