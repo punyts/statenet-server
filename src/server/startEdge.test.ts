@@ -302,7 +302,7 @@ describe('Magnetic limits', () => {
             const home = await homeOf(magnetic, cookie);
 
             // Assert
-            expect(home.apps.map((app) => app.name).sort()).toEqual(['component-showcase', 'lumen-desktop', 'northwind-ops', 'shape-showcase-clipart', 'shape-showcase-engineering', 'shape-showcase-infographics', 'shape-showcase-mechanical', 'shape-showcase-places', 'shape-showcase-software', 'shape-showcase-work', 'shape-showcase-world', 'tide-admin', 'tide-store']);
+            expect(home.apps.map((app) => app.name).sort()).toEqual(['component-showcase', 'lumen-desktop', 'northwind-ops', 'shape-showcase-board', 'tide-admin', 'tide-store']);
             const seeded = await magnetic.database.transaction(async (tx) => (await tx.query<{ address: string }>("SELECT address FROM namespace_head WHERE address LIKE '2/component/%' OR address LIKE '3/component/%' ORDER BY address COLLATE \"C\"")).rows.map((row) => row.address), { workspaceIds: [DEMO_WORKSPACE_ID, SHOWCASE_WORKSPACE_ID] });
             expect(seeded).toEqual(expect.arrayContaining(['2/component/tide-store', '2/component/northwind-ops', '3/component/component-showcase']));
             const library = await magnetic.database.transaction(async (tx) => (await tx.query<{ address: string; revision: string }>("SELECT address, revision FROM namespace_head WHERE address LIKE '4/%' AND address NOT LIKE '4/system/%' ORDER BY address COLLATE \"C\"")).rows, { workspaceIds: [LIBRARY_WORKSPACE_ID] });
@@ -320,9 +320,9 @@ describe('Magnetic limits', () => {
             const linked = await (await magnetic.workspaces.get(session.userId)).parts.findByName('models', 'universal.role.role');
             expect(linked?.link?.version).toBeDefined();
             const themes = await magnetic.database.transaction(async (tx) => (await tx.query<{ address: string }>("SELECT address FROM namespace_head WHERE address LIKE '5/theme/%'")).rows.map((row) => row.address), { workspaceIds: [THEMES_WORKSPACE_ID] });
-            // The 23 themes and the 108 facets they are composed of (docs/design/theme-facets.md), the five diagram schemes
+            // The 24 themes and the 108 facets they are composed of (docs/design/theme-facets.md), the six diagram schemes
             // among them (docs/design/shape-colour-slots.md)
-            expect(themes).toHaveLength(131);
+            expect(themes).toHaveLength(132);
             const theme = await (await magnetic.workspaces.get(session.userId)).useCases.takeLibraryPart.execute({ take: 'link', from: 'themes.theme.universal.platform.fluent@^2.0.0' });
             expect(theme.kind).toBe('taken');
         } finally {
