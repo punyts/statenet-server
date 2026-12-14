@@ -83,7 +83,7 @@ describe("The editor's blocks routes", () => {
         expect(apps.status).toBe(400);
     });
 
-    it("should make a theme preset the app's default theme and bind a library dataset once, by the name the library's screens read", async () => {
+    it("should make a theme preset the app's default theme and bind a library dataset once, by the name the library's screens read, with the columns a table takes from it", async () => {
         // Arrange
         const start = (await get('logic')).body['revision'] as number;
 
@@ -91,7 +91,8 @@ describe("The editor's blocks routes", () => {
         const themed = await post({ layer: 'themes', name: 'nightOwl', revision: start });
         const stale = await post({ layer: 'themes', name: 'nightOwl', revision: start });
         const bound = await post({ layer: 'data', name: 'business.accounting.sampleCashEntries', revision: themed.body['appRevision'] });
-        const again = await post({ layer: 'data', name: 'business.accounting.sampleCashEntries', revision: bound.body['appRevision'] });
+        // Dropped again on a table without columns: the answer holds the columns the table takes from the model's fields
+        const again = await post({ layer: 'data', name: 'business.accounting.sampleCashEntries', component: 'table', revision: bound.body['appRevision'] });
         const asked = await post({ layer: 'screens', name: 'business.accounting.cashBook', revision: again.body['appRevision'] });
         const cash = await get('state?path=$.data.cashEntries');
 
@@ -104,6 +105,10 @@ describe("The editor's blocks routes", () => {
         expect(bound.status, JSON.stringify(bound.body)).toBe(200);
         expect(bound.body['path']).toBe('$.data.cashEntries');
         expect(again.body['path']).toBe('$.data.cashEntries');
+        expect(bound.body['fill']).toEqual({});
+        const columns = Object.values((again.body['fill'] as { columns: Record<string, { field: string; _title: string }> }).columns);
+        expect(columns.length).toBeGreaterThan(1);
+        expect(columns.every((column) => typeof column.field === 'string' && column._title !== '')).toBe(true);
         expect(Object.keys(cash.body['value'] as object).length).toBeGreaterThan(0);
         expect(asked.status).toBe(400);
     });
