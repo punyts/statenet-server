@@ -45,7 +45,7 @@ describe('Grants of state', () => {
         return (response.headers.get('set-cookie') ?? '').split(';')[0] as string;
     };
     const idOf = async (cookie: string): Promise<string> => (await magnetic.sessions.find(cookie.split('=')[1]))?.userId as string;
-    const reads = (subject: string, token: string, address: string, path = '$.data.notes') => grants.check({ subject, grant: token }, { address, path, right: 'read' });
+    const reads = (subject: string, token: string, address: string, path = '$.data.notes') => grants.check({ subject, grants: [token] }, { address, path, right: 'read' });
 
     beforeAll(async () => {
         database = await edgeTestDatabase();
@@ -142,7 +142,7 @@ describe('Grants of state', () => {
         const event = (await magnetic.database.query<{ detail: { grantId?: string } }>("SELECT detail FROM audit_event WHERE org_id = $1 AND action = 'instance.support_view'", [org.id])).rows[0];
         const token = await grants.tokenFor(grant);
         await json(`/orgs/${org.id}/members/${bobId}`, bob, 'DELETE');
-        const afterLeaving = await grants.check({ subject: orgSubject(org.id), grant: token }, { address: `${bobId}/instance/${appId}`, path: '$', right: 'read' });
+        const afterLeaving = await grants.check({ subject: orgSubject(org.id), grants: [token] }, { address: `${bobId}/instance/${appId}`, path: '$', right: 'read' });
 
         // Assert
         expect(viewed.status).toBe(200);
@@ -175,9 +175,9 @@ describe('Grants of state', () => {
             const owner = await grants.boundAccess(aliceId, aliceId, 'prices');
 
             // Assert
-            const claims = readGrant(first.grant as string);
+            const claims = readGrant(first.grants?.[0] as string);
             expect(claims).toMatchObject({ subject: magnetic.owners.of(bobId), owner: magnetic.owners.of(aliceId), pattern: '$.data.prices', rights: ['read', 'write'] });
-            expect(readGrant(again.grant as string)?.entry).toBe(claims?.entry);
+            expect(readGrant(again.grants?.[0] as string)?.entry).toBe(claims?.entry);
             expect(owner).toEqual({ subject: magnetic.owners.of(aliceId) });
             const address = `${owner.subject}/data/prices`;
             expect(checkAccess(first, { address, path: '$.data.records.tea', right: 'write' }, grants.accessContext())).toMatchObject({ ok: true });
@@ -189,7 +189,7 @@ describe('Grants of state', () => {
         it('should refuse a bound grant once its entry is revoked, here at once and on another server once it reads the revocations', async () => {
             // Arrange
             const access = await grants.boundAccess(carolId, aliceId, 'stock');
-            const entry = readGrant(access.grant as string)?.entry as string;
+            const entry = readGrant(access.grants?.[0] as string)?.entry as string;
             const address = `${magnetic.owners.of(aliceId)}/data/stock`;
 
             // Act

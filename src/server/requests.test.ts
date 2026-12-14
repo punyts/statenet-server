@@ -127,11 +127,11 @@ describe('Requests of people using your apps (docs/design/statenet-requests.md, 
         expect(saved.status).toBe(200);
         expect(saved.html).toContain('Saved for menu');
         expect(saved.html).toContain('"rights":"request"');
-        expect(readGrant(before.grant as string)?.rights).toEqual(['read', 'write']);
-        const claims = readGrant(after.grant as string);
+        expect(readGrant(before.grants?.[0] as string)?.rights).toEqual(['read', 'write']);
+        const claims = readGrant(after.grants?.[0] as string);
         expect(claims?.rights).toEqual(['read', 'request']);
         expect(claims?.requestMs).toBe(3 * DAY);
-        expect(claims?.entry).not.toBe(readGrant(before.grant as string)?.entry);
+        expect(claims?.entry).not.toBe(readGrant(before.grants?.[0] as string)?.entry);
         expect(await grants.check(before, { address: address(), path: '$.data.records.tea', right: 'write' })).toMatchObject({ ok: false });
     });
 
@@ -193,7 +193,7 @@ describe('Requests of people using your apps (docs/design/statenet-requests.md, 
         expect(shown.html).toContain('1 changes wait for your approval.');
         expect(counted).toBe(1);
         expect(await grants.check(asking, { address: address(), path: '$.data.records.tea', right: 'request' })).toMatchObject({ ok: false });
-        expect(readGrant(writing.grant as string)?.rights).toEqual(['read', 'write']);
+        expect(readGrant(writing.grants?.[0] as string)?.rights).toEqual(['read', 'write']);
         expect(dropped.status).toBe(404);
         expect(dropped.html).toContain('That request is no longer waiting.');
     }, 30_000);
