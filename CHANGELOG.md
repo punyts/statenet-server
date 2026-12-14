@@ -4,6 +4,9 @@
 - **Route tests for record and field rights.** `src/server/recordRights.test.ts` gives Bob a field right on the Data
   page under "Only what you allow" and takes it back, keeps a change that asks for more than his right as one request,
   refuses a field the model lacks, and makes a `created` entry once. The grants and requests tests read `Access.grants`.
+- **The inspector route tests read through the page's reads.** `inspectRoutes.test.ts` and `viewRoutes.test.ts`
+  compute a node, a scope, the screens, a screen and the state with statenet's `reads.ts` over the document the views
+  are sent, the editor library and `GET /edit/<id>/source`, since those routes moved into the page.
 - **The home's starters list the one shapes showcase board.** `startEdge.test.ts` expects `shape-showcase-board` in place of the eight showcase apps.
 - **Route tests for the editor's blocks.** `src/server/blocksRoutes.test.ts` starts a server with the library and lists each layer's blocks with their icons. It makes a theme preset the app's default theme and binds a library dataset once. `src/server/inspectRoutes.test.ts` checks the Blocks modal's tree. The editor's browser test no longer sets `magnetic.library`.
 - **Two more shape showcase starters.** `shape-showcase-work` and `shape-showcase-world` install with the others. Test: `src/server/startEdge.test.ts`.

@@ -8,6 +8,8 @@ import { columnTitleWrites, columnWrites, rowWrites, showsWrites } from '@punyts
 import type { DataSet, DataSlot } from '@punyts/statenet/edge';
 import { computedRule } from '@punyts/statenet/edge';
 import { requiredMarks, saveGuard } from '@punyts/statenet/edge';
+import { libraryOf, readAppScope, readNode, readScope, readScreens, readState } from '@punyts/statenet/edge';
+import type { EditorLibrary, EditorSource, Library } from '@punyts/statenet/edge';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
@@ -57,9 +59,35 @@ describe("The editor's inspector routes", () => {
     let appId: string;
     let tools: readonly UiToolDefinition[];
 
-    const get = async (what: string): Promise<{ status: number; body: Record<string, unknown> }> => {
-        const response = await fetch(`${magnetic.origin}/edit/${appId}${what}`, { headers: { Cookie: alice } });
-        return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+    let library: Library | undefined;
+    /**
+     * What the editor page reads: a route of the server, or one the page computes itself (/assets/reads.js) from the
+     * document the live view holds, the app's source (`/source`) and the editor library, answered as a route would
+     */
+    const get = async (what: string, app = appId): Promise<{ status: number; body: Record<string, unknown> }> => {
+        const url = new URL(what, 'http://page');
+        const held = ['/node', '/scope', '/screens', '/state'];
+        if (!held.includes(url.pathname)) {
+            const response = await fetch(`${magnetic.origin}/edit/${app}${what}`, { headers: { Cookie: alice } });
+            return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+        }
+        library ??= libraryOf((await (await fetch(`${magnetic.origin}/assets/editor-library.json`, { headers: { Cookie: alice } })).json()) as EditorLibrary);
+        const source = (await (await fetch(`${magnetic.origin}/edit/${app}/source`, { headers: { Cookie: alice } })).json()) as EditorSource;
+        const views = (await magnetic.workspaces.get(aliceUser())).instanceViews;
+        const message = await views.message((await views.find(app)) as never, 'attach');
+        const document = message.document as Record<string, unknown>;
+        const path = url.searchParams.get('path');
+        const answer: unknown =
+            url.pathname === '/node'
+                ? readNode(document, source, library, path ?? '')
+                : url.pathname === '/scope'
+                  ? path === null
+                      ? readAppScope(document, source, library)
+                      : readScope(document, source, library, path)
+                  : url.pathname === '/screens'
+                    ? readScreens(document, source.revision)
+                    : readState(document, (await tool(tools, 'ui_state_get', { app: 'notes', path: '$.data', full: true }))['value'], library);
+        return answer === undefined ? { status: 404, body: {} } : { status: 200, body: answer as Record<string, unknown> };
     };
     /** A request body as it is: what a write is sent with when the test says the revision itself, or leaves it out */
     const send = async (what: string, body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> => {
@@ -978,7 +1006,7 @@ describe("The editor's inspector routes", () => {
         const id = created['id'] as string;
         const appRevision = async (): Promise<number> => (await tool(tools, 'ui_get', { kind: 'apps', name: 'translated', depth: 0 }))['revision'] as number;
         await tool(tools, 'ui_locale_write', { app: 'translated', screen: 'home', language: 'de', expectedRevision: await appRevision(), operations: [{ op: 'set', path: 'root.children.title._text', value: 'Bestellungen' }] });
-        const node = async (path: string): Promise<Record<string, unknown>> => (await (await fetch(`${magnetic.origin}/edit/${id}/node?path=${encodeURIComponent(path)}`, { headers: { Cookie: alice } })).json()) as Record<string, unknown>;
+        const node = async (path: string): Promise<Record<string, unknown>> => (await get(`/node?path=${encodeURIComponent(path)}`, id)).body;
 
         // Act
         const title = await node('$.screens.home.children.title');
@@ -1009,7 +1037,7 @@ describe("The editor's inspector routes", () => {
         const created = await tool(tools, 'ui_app_create', { name: 'defaults', home: { component: 'panel', children: { a: { component: 'alert', _text: 'Saved' } } } });
         const id = created['id'] as string;
         const appRevision = async (): Promise<number> => (await tool(tools, 'ui_get', { kind: 'apps', name: 'defaults', depth: 0 }))['revision'] as number;
-        const node = async (path: string): Promise<Record<string, unknown>> => (await (await fetch(`${magnetic.origin}/edit/${id}/node?path=${encodeURIComponent(path)}`, { headers: { Cookie: alice } })).json()) as Record<string, unknown>;
+        const node = async (path: string): Promise<Record<string, unknown>> => (await get(`/node?path=${encodeURIComponent(path)}`, id)).body;
         const translate = async (path: string, value: string): Promise<number> =>
             (
                 await fetch(`${magnetic.origin}/edit/${id}/views/locale`, {
@@ -1043,7 +1071,7 @@ describe("The editor's inspector routes", () => {
 
     it('should keep the inspector routes to signed-in owners', async () => {
         // Act
-        const anonymous = await fetch(`${magnetic.origin}/edit/${appId}/state`);
+        const anonymous = await fetch(`${magnetic.origin}/edit/${appId}/source`);
 
         // Assert
         expect(anonymous.status).toBe(401);

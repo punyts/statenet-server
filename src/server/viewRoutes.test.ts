@@ -2,7 +2,8 @@ import type { PreviewBrowser, UiToolDefinition } from '@punyts/statenet/stateui'
 import type { Database } from '@punyts/statenet-pg';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { EDITOR_MODELS } from '@punyts/statenet/edge';
+import { EDITOR_MODELS, libraryOf, readScreen } from '@punyts/statenet/edge';
+import type { EditorLibrary } from '@punyts/statenet/edge';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
@@ -131,17 +132,22 @@ describe("The editor's view routes", () => {
         expect([app.includes(test), editor.includes(own)]).toEqual([false, false]);
     });
 
-    it("should answer a screen's layout, the paths it uses, its handlers and the units touching it", async () => {
+    it("should read a screen's layout, the paths it uses, its handlers and the units touching it in the page, from the document and the editor library", async () => {
+        // Arrange: what the editor page holds: the assembled document of its live view and the library it reads once
+        const library = libraryOf((await (await fetch(`${magnetic.origin}/assets/editor-library.json`, { headers: { Cookie: alice } })).json()) as EditorLibrary);
+        const views = (await magnetic.workspaces.get(aliceId)).instanceViews;
+        const document = (await views.message((await views.find(appId)) as never, 'attach')).document as Record<string, unknown>;
+
         // Act
-        const answer = await get('screen?screen=home');
+        const read = (screen: string): Record<string, any> | undefined => readScreen(document, 1, library, screen);
+        const answer = { body: read('home') as Record<string, any> };
 
         // Assert
-        expect(answer.status, JSON.stringify(answer.body)).toBe(200);
         expect(answer.body['layout']).toMatchObject({ key: 'home', layout: 'column' });
         expect(answer.body['paths']).toContainEqual(expect.objectContaining({ path: '$.data.notes', reads: true, outside: false }));
         expect(answer.body['handlers']).toContainEqual(expect.objectContaining({ event: 'press' }));
         expect(answer.body['units']).toContainEqual(expect.objectContaining({ name: 'finish', runs: 'server' }));
-        expect((await get('screen?screen=nowhere')).status).toBe(404);
+        expect(read('nowhere')).toBeUndefined();
     });
 
     it("should answer the owner's statenet by state path: the app with its screens and bindings, its theme, its dataset with its model", async () => {
