@@ -6,7 +6,7 @@ import type { RecordSimilarity } from '@punyts/stateui-pg';
 import type { Database } from '@punyts/statenet-pg';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { startPgEdge } from '../backend.js';
+import { pgEdgeBackend, startPgEdge } from '../backend.js';
 import type { PgEdgeOptions, RunningPgEdge } from '../backend.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
@@ -202,5 +202,24 @@ describe('Semantic search', () => {
         expect(Number(stored.rows[0]?.count)).toBeGreaterThan(50);
         expect(Number(again.rows[0]?.count)).toBe(Number(stored.rows[0]?.count));
         expect(strong.kind === 'found' && strong.result.results.every((hit) => hit.byMeaning === undefined)).toBe(true);
+    });
+});
+
+describe('Knowledge search', () => {
+    it("should give the agent knowledge_search over the product's corpus and the guide's topics", async () => {
+        // Arrange
+        const knowledge = { chunks: [{ id: 'catalog/b_dental', kind: 'business', source: 'research/catalog.json', title: 'Dental practice', text: 'Business. Health care. Apps: patient chart, claims billing, appointments.' }], vectors: [] };
+        const backend = pgEdgeBackend(await freshDb(), { embedder: hashEmbedder(), embedEveryMs: 60_000, knowledge });
+        const search = backend.search?.({ workspacesOf: async () => [], permission: async () => undefined } as never, {} as never);
+        const tool = search?.tools('alice', 'workspace', {} as never).find((candidate) => candidate.name === 'knowledge_search');
+
+        // Act
+        const business = await tool?.run({ query: 'dental practice claims billing', kinds: ['business'] });
+        const guide = await tool?.run({ query: 'machines rules triggers logic', kinds: ['guide'], limit: 3 });
+        await search?.stop();
+
+        // Assert
+        expect((business?.body as { results: { id: string }[] }).results.map((hit) => hit.id)).toEqual(['catalog/b_dental']);
+        expect((guide?.body as { results: { id: string }[] }).results.map((hit) => hit.id)).toContain('guide/logic');
     });
 });

@@ -12,7 +12,7 @@ import { HELP_TEXT, parseOptions, UsageError } from './options.js';
 import { listenToLibraries } from '@punyts/statenet/edge';
 import { linkedInProvider } from '@punyts/statenet/edge';
 import { startPgEdge } from './backend.js';
-import { EMBEDDING_SOURCES, EmbeddingIndex, exportKnownEmbeddings, grantAggregateEmbeddings, hashEmbedder, loadKnownEmbeddings, localEmbedder, PART_SOURCE, queueAllRecords, workspaceSaves } from '@punyts/stateui-pg';
+import { EMBEDDING_SOURCES, EmbeddingIndex, exportKnownEmbeddings, grantAggregateEmbeddings, hashEmbedder, loadKnownEmbeddings, localEmbedder, PART_SOURCE, queueAllRecords, readKnowledgeCorpus, workspaceSaves } from '@punyts/stateui-pg';
 import type { KnownEmbeddingsFile } from '@punyts/stateui-pg';
 import { SEED_OWNERS, seedEmbeddingsFileOf } from '@punyts/statenet';
 import { aggregateStorage, assertMigrated, createDatabase, grantAggregateRole, grantAppRole, migrate, PgAuthorityKeys, PgDirectory } from '@punyts/statenet-pg';
@@ -78,7 +78,7 @@ async function main(): Promise<void> {
     }
     const database = createDatabase({ url: options.databaseUrl });
     /** The product's system seed (owner 1) and the file of its vectors */
-    const product = options.product === undefined ? undefined : { seed: join(resolve(options.product), 'seed'), embeddings: join(resolve(options.product), 'seed.embeddings.json') };
+    const product = options.product === undefined ? undefined : { seed: join(resolve(options.product), 'seed'), embeddings: join(resolve(options.product), 'seed.embeddings.json'), knowledge: join(resolve(options.product), 'knowledge') };
     /** Each seed's file of vectors: beside its seed (`seedEmbeddingsFileOf`), the product's system seed's in the product */
     const embeddingsFileOf = (owner: string): string | undefined => (owner !== SEED_OWNERS.system ? seedEmbeddingsFileOf(owner) : product?.embeddings);
     /** EDGE_SECRET_KEY, or the one this data directory keeps, made on first use */
@@ -288,10 +288,13 @@ async function main(): Promise<void> {
         ...(options.betaOrg !== undefined ? [{ slug: options.betaOrg, kind: 'beta' as const, ...(options.betaBudget !== undefined && { monthlyBudget: options.betaBudget }) }] : [])
     ];
     const network = options.network === undefined ? undefined : await networkOf(options.network, options.dataDir);
+    // The product's knowledge corpus, which the agent searches with knowledge_search when there is an embedder
+    const knowledge = embedder === undefined ? undefined : await readKnowledgeCorpus(product.knowledge);
     const server = await startPgEdge({
         database,
         systemSeed: product.seed,
         ...(embedder !== undefined && { embedder }),
+        ...(knowledge !== undefined && { knowledge }),
         ...(options.coldBytes !== undefined && { coldBytesDir: options.coldBytes }),
         host: options.host,
         ...(network !== undefined && { network }),

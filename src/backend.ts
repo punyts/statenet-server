@@ -3,7 +3,7 @@ import * as components from '@punyts/stateui-components';
 import { createFileByteStore } from '@punyts/statenet';
 import { startEdge } from '@punyts/statenet/edge';
 import type { AgentBrowsers, EdgeBackend, EdgeOptions, EdgeSearch, EdgeStores, RunningEdge } from '@punyts/statenet/edge';
-import { readStateUiLibrary } from '@punyts/statenet/stateui';
+import { GUIDE_FALLBACK_TOPIC, GUIDE_TOPICS, readStateUiLibrary } from '@punyts/statenet/stateui';
 import { BrowserPreview, SharedChromium } from '@punyts/stateui-mcp';
 import type { StateUiLibrary } from '@punyts/statenet/stateui';
 import { aggregateStorage, assertMigrated, localClaims, patientNode, PgAuthorityKeys, PgDirectory, PgNamespaceWorkspaces, PgOwnershipStore, PgOwnerStore } from '@punyts/statenet-pg';
@@ -37,8 +37,8 @@ import {
     SignInRules,
     Stamps
 } from '@punyts/statenet-pg/edge';
-import { CatalogEmbeddings, EMBEDDING_SOURCES, EmbeddingIndex, listenToPartChanges, RecordSimilarity, Search, SIMILAR_PROCEDURE, similarProcedure, similarTool, workspaceSaves } from '@punyts/stateui-pg';
-import type { Embedder } from '@punyts/stateui-pg';
+import { CatalogEmbeddings, EMBEDDING_SOURCES, EmbeddingIndex, KnowledgeIndex, knowledgeTool, listenToPartChanges, RecordSimilarity, Search, SIMILAR_PROCEDURE, similarProcedure, similarTool, workspaceSaves } from '@punyts/stateui-pg';
+import type { Embedder, KnowledgeChunk, KnowledgeCorpus } from '@punyts/stateui-pg';
 import { pgEdgeStores } from './edgeStores.js';
 import { ALL_MIGRATIONS } from './storage/db.js';
 import { ensureSystemOwners } from './storage/systemOwners.js';
@@ -83,6 +83,26 @@ export interface PgEdgeBackendOptions {
      * own; absent, every byte stays in Postgres
      */
     readonly coldBytesDir?: string;
+    /**
+     * The product's knowledge corpus (`readKnowledgeCorpus(<product>/knowledge)`, docs/design/magnetic-knowledge.md):
+     * with an embedder, the agent gets `knowledge_search` over it and the guide's topics
+     */
+    readonly knowledge?: KnowledgeCorpus;
+}
+
+/**
+ * The guide's topics as knowledge passages, so a question about building finds the topic to read. A topic's own
+ * text is given without the catalog's index and presets, which ui_guide adds; the start topic only repeats the server
+ * instructions, so it is left out
+ */
+export function guideKnowledge(): KnowledgeChunk[] {
+    return GUIDE_TOPICS.filter((topic) => topic.name !== GUIDE_FALLBACK_TOPIC).map((topic) => ({
+        id: `guide/${topic.name}`,
+        kind: 'guide',
+        source: 'guide',
+        title: `Guide topic ${topic.name}: read it before ${topic.when} (ui_guide { topic: "${topic.name}" })`,
+        text: topic.text({ index: [], presets: [] })
+    }));
 }
 
 /**
@@ -165,9 +185,16 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
                 const similarity = new RecordSimilarity(index, owners);
                 embeddings = { index, similarity };
                 index.start(options.embedEveryMs);
+                /** The product's knowledge and the guide, loaded in the background; a search waits for it */
+                const knowledge = options.knowledge === undefined ? undefined : new KnowledgeIndex(db, embedder, { chunks: [...options.knowledge.chunks, ...guideKnowledge()], vectors: options.knowledge.vectors });
+                knowledge?.ensure().catch((error: unknown) => options.report?.('Knowledge not loaded', { reason: error instanceof Error ? error.message : String(error) }));
                 return {
                     apps: (userId, query) => search.apps(userId, query),
-                    tools: (userId, workspaceId, parts) => [...search.tools(userId, workspaceId), similarTool(similarity, userId, workspaceId, parts)],
+                    tools: (userId, workspaceId, parts) => [
+                        ...search.tools(userId, workspaceId),
+                        similarTool(similarity, userId, workspaceId, parts),
+                        ...(knowledge === undefined ? [] : [knowledgeTool(knowledge)])
+                    ],
                     procedures: (workspaceId, parts) => ({ [SIMILAR_PROCEDURE]: similarProcedure(similarity, workspaceId, parts) }),
                     catalogMeanings: new CatalogEmbeddings(db, embedder),
                     stop: () => index.stop()
@@ -195,7 +222,7 @@ export interface RunningPgEdge extends RunningEdge {
 
 /** Starts the browser edge over a Postgres database (`pgEdgeBackend`) */
 export async function startPgEdge(options: PgEdgeOptions): Promise<RunningPgEdge> {
-    const { database, embedder, embedEveryMs, coldBytesDir, ...edge } = options;
+    const { database, embedder, embedEveryMs, coldBytesDir, knowledge, ...edge } = options;
     // The agent's own Chromium only when it has one and no test gives it a browser
     const agentBrowsers = options.agentBrowser === true && options.browser === undefined ? chromiumAgentBrowsers() : undefined;
     const backend = pgEdgeBackend(database, {
@@ -203,6 +230,7 @@ export async function startPgEdge(options: PgEdgeOptions): Promise<RunningPgEdge
         ...(embedEveryMs !== undefined && { embedEveryMs }),
         ...(agentBrowsers !== undefined && { agentBrowsers }),
         ...(coldBytesDir !== undefined && { coldBytesDir }),
+        ...(knowledge !== undefined && { knowledge }),
         report: (message, fields) => options.report.info(message, fields)
     });
     try {
