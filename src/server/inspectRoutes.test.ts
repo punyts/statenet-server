@@ -454,8 +454,8 @@ describe("The editor's inspector routes", () => {
         const saved = await send('views/logic', {
             revision: named.body['revision'],
             units: [
-                { unit: 'rules.addNotePressed', value: { when: { path: '#addNote.pressed', if: saveGuard(['#noteTitle']) }, do: [{ command: 'save-data', into: '$.data.notes', value: { title: '#noteTitle.value' }, as: 'addNoteSaved', await: 'applied' }] } },
-                { unit: 'rules.addNoteSaved', value: { when: { result: 'addNoteSaved', is: 'accepted' }, do: [{ command: 'set', target: '#noteTitle.value', value: '' }, { command: 'navigate', target: 'about' }] } },
+                { unit: 'rules.addNotePressed', value: { when: { path: '#addNote.pressed', if: saveGuard(['#noteTitle']) }, runs: 'browser', do: [{ command: 'save-data', into: '$.data.notes', value: { title: '#noteTitle.value' }, as: 'addNoteSaved', await: 'applied' }] } },
+                { unit: 'rules.addNoteSaved', value: { when: { result: 'addNoteSaved', is: 'accepted' }, runs: 'browser', do: [{ command: 'set', target: '#noteTitle.value', value: '' }, { command: 'navigate', target: 'about' }] } },
                 { unit: 'rules.addNoteRequired', value: { when: { path: '#addNote.pressed' }, runs: 'browser', do: requiredMarks(['#noteTitle']) } }
             ]
         });

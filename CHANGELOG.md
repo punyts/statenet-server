@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **Route tests for the editor's fixes.** A taken dataset name answers 400; an empty dataset is made; Save a record's
+  rules run in the browser. Tests: `src/server/viewRoutes.test.ts`, `src/server/inspectRoutes.test.ts`.
 - **The agent's `knowledge_search`.** `serve` reads the product's `knowledge/` (`readKnowledgeCorpus`) and, with an
   embedder, `pgEdgeBackend` loads it with the guide's topics (`guideKnowledge`) into a `KnowledgeIndex` in the
   background and adds `knowledge_search` to the search tools. Test: `src/server/search.test.ts` ("should give the agent

@@ -475,7 +475,7 @@ describe("The editor's view routes", () => {
         expect(atAnswered.body).toMatchObject({ revision: modelAt + 4, appRevision: modelAt + 4 });
         expect(atOld.status).toBe(409);
         expect(removed.status).toBe(200);
-        expect(taken.status).toBe(409);
+        expect(taken.status).toBe(400);
         expect(badName.status).toBe(400);
         expect(noNeed.status).toBe(400);
         expect([rule.status, machine.status, table.status], JSON.stringify([rule.body, machine.body, table.body])).toEqual([200, 200, 200]);
@@ -485,6 +485,19 @@ describe("The editor's view routes", () => {
         expect(nodes).toContainEqual(expect.objectContaining({ id: '$.data.open-tasks', used: true }));
         expect(nodes).toContainEqual(expect.objectContaining({ id: '$.logic.chores', used: true }));
         expect(nodes).toContainEqual(expect.objectContaining({ id: '$.models.task', used: true }));
+    });
+
+    it('should make a dataset with no records when its first record is left empty, even where the model needs a field', async () => {
+        // Arrange
+        await tool(tools, 'ui_model_write', { model: 'cart-line', operations: [{ op: 'set', field: 'price', type: 'number', required: true }] });
+
+        // Act
+        const made = await post('add', { what: 'dataset', name: 'cart', model: 'cart-line', record: {}, revision: await appAt() });
+        const part = await get('part?kind=data&name=cart');
+
+        // Assert
+        expect(made.status, JSON.stringify(made.body)).toBe(200);
+        expect(part.body['count']).toBe(0);
     });
 
     it("should keep where the person left Statenet's view of the app, and refuse a place out of range", async () => {
