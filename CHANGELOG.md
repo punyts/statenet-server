@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **The shapes showcase is the shapes org's own.** The start's route test checks that a new workspace holds no copy
+  of the board, that Your apps lists it as not the person's own, that it opens, and that its editor sends the person to
+  the app. Test: `src/server/startEdge.test.ts` ("should install the seed owners, … open the shapes org showcase board
+  to everyone, …").
 - **Route tests for record and field rights.** `src/server/recordRights.test.ts` gives Bob a field right on the Data
   page under "Only what you allow" and takes it back, keeps a change that asks for more than his right as one request,
   refuses a field the model lacks, and makes a `created` entry once. The grants and requests tests read `Access.grants`.

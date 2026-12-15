@@ -292,7 +292,7 @@ describe('Magnetic limits', () => {
     });
 
     // A start installs every seed owner, the library's thousand namespaces among them
-    it('should install the seed owners, the library with its released bodies, give a new workspace the showcase, the demo and the shapes showcase apps as its starters, and let it link a library part and a theme org theme', async () => {
+    it('should install the seed owners, the library with its released bodies, give a new workspace the showcase and the demo as its starters, open the shapes org showcase board to everyone, and let it link a library part and a theme org theme', async () => {
         // Arrange
         const magnetic = await start({ starter: 'showcase' });
         try {
@@ -303,6 +303,14 @@ describe('Magnetic limits', () => {
 
             // Assert
             expect(home.apps.map((app) => app.name).sort()).toEqual(['component-showcase', 'lumen-desktop', 'northwind-ops', 'shape-showcase-board', 'tide-admin', 'tide-store']);
+            // the board is the shapes org's, which every person uses: no copy in the workspace, and its editor sends them to it
+            const board = home.apps.find((app) => app.name === 'shape-showcase-board');
+            expect(board?.own).toBe(false);
+            const boardPage = await fetch(`${magnetic.origin}/apps/${board?.id}`, { headers: { Cookie: cookie } });
+            expect(boardPage.status).toBe(200);
+            expect(await boardPage.text()).toContain(`data-app-id="${board?.id}"`);
+            const boardEditor = await fetch(`${magnetic.origin}/edit/${board?.id}`, { redirect: 'manual', headers: { Cookie: cookie } });
+            expect(boardEditor.headers.get('location')).toBe(`/apps/${board?.id}`);
             const seeded = await magnetic.database.transaction(async (tx) => (await tx.query<{ address: string }>("SELECT address FROM namespace_head WHERE address LIKE '2/component/%' OR address LIKE '3/component/%' ORDER BY address COLLATE \"C\"")).rows.map((row) => row.address), { workspaceIds: [DEMO_WORKSPACE_ID, SHOWCASE_WORKSPACE_ID] });
             expect(seeded).toEqual(expect.arrayContaining(['2/component/tide-store', '2/component/northwind-ops', '3/component/component-showcase']));
             const library = await magnetic.database.transaction(async (tx) => (await tx.query<{ address: string; revision: string }>("SELECT address, revision FROM namespace_head WHERE address LIKE '4/%' AND address NOT LIKE '4/system/%' ORDER BY address COLLATE \"C\"")).rows, { workspaceIds: [LIBRARY_WORKSPACE_ID] });
@@ -311,6 +319,7 @@ describe('Magnetic limits', () => {
             // the person's own workspace is in the scope, so row security would show a copy there
             const session = await magnetic.sessions.find(cookie.split('=')[1]);
             if (session === undefined) throw new Error('Not signed in');
+            expect(await (await magnetic.workspaces.get(session.userId)).parts.findByName('apps', 'shape-showcase-board')).toBeUndefined();
             const released = await magnetic.database.transaction(async (tx) => (await tx.query<{ count: string }>("SELECT count(*) FROM part_release WHERE kind = 'models' AND name = 'universal.role.role'")).rows[0]?.count, { workspaceIds: [LIBRARY_WORKSPACE_ID] });
             expect(Number(released)).toBe(1);
             const taken = await (await magnetic.workspaces.get(session.userId)).useCases.takeLibraryPart.execute({ take: 'link', from: 'library.model.universal.role.role' });
