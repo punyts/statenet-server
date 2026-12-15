@@ -311,6 +311,14 @@ describe('Magnetic limits', () => {
             expect(await boardPage.text()).toContain(`data-app-id="${board?.id}"`);
             const boardEditor = await fetch(`${magnetic.origin}/edit/${board?.id}`, { redirect: 'manual', headers: { Cookie: cookie } });
             expect(boardEditor.headers.get('location')).toBe(`/apps/${board?.id}`);
+            const synced = await new Promise<string>((resolve) => {
+                const ws = new WebSocket(`${magnetic.origin.replace('http', 'ws')}/apps/${board?.id}/sync?view=${randomUUID()}`, { headers: { Origin: magnetic.origin, Cookie: cookie } });
+                const timer = setTimeout(() => resolve('timed out'), 15000);
+                ws.once('message', () => { clearTimeout(timer); ws.close(); resolve('message'); });
+                ws.once('unexpected-response', (_request, response) => { clearTimeout(timer); resolve(`refused ${response.statusCode}`); });
+                ws.once('error', (error) => { clearTimeout(timer); resolve(`error ${error.message}`); });
+            });
+            expect(synced).toBe('message');
             const seeded = await magnetic.database.transaction(async (tx) => (await tx.query<{ address: string }>("SELECT address FROM namespace_head WHERE address LIKE '2/component/%' OR address LIKE '3/component/%' ORDER BY address COLLATE \"C\"")).rows.map((row) => row.address), { workspaceIds: [DEMO_WORKSPACE_ID, SHOWCASE_WORKSPACE_ID] });
             expect(seeded).toEqual(expect.arrayContaining(['2/component/tide-store', '2/component/northwind-ops', '3/component/component-showcase']));
             const library = await magnetic.database.transaction(async (tx) => (await tx.query<{ address: string; revision: string }>("SELECT address, revision FROM namespace_head WHERE address LIKE '4/%' AND address NOT LIKE '4/system/%' ORDER BY address COLLATE \"C\"")).rows, { workspaceIds: [LIBRARY_WORKSPACE_ID] });

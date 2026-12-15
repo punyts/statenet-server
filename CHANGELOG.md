@@ -1,8 +1,12 @@
 # Changelog
 
 ## Unreleased
+- **The agent's `knowledge_search`.** `serve` reads the product's `knowledge/` (`readKnowledgeCorpus`) and, with an
+  embedder, `pgEdgeBackend` loads it with the guide's topics (`guideKnowledge`) into a `KnowledgeIndex` in the
+  background and adds `knowledge_search` to the search tools. Test: `src/server/search.test.ts` ("should give the agent
+  knowledge_search over the product's corpus and the guide's topics").
 - **The shapes showcase is the shapes org's own.** The start's route test checks that a new workspace holds no copy
-  of the board, that Your apps lists it as not the person's own, that it opens, and that its editor sends the person to
+  of the board, that Your apps lists it as not the person's own, that it opens and its view socket answers, and that its editor sends the person to
   the app. Test: `src/server/startEdge.test.ts` ("should install the seed owners, … open the shapes org showcase board
   to everyone, …").
 - **Route tests for record and field rights.** `src/server/recordRights.test.ts` gives Bob a field right on the Data
