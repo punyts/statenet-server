@@ -93,7 +93,7 @@ describe("The editor's blocks routes", () => {
         const bound = await post({ layer: 'data', name: 'business.accounting.sampleCashEntries', revision: themed.body['appRevision'] });
         // Dropped again on a table without columns: the answer holds the columns the table takes from the model's fields
         const again = await post({ layer: 'data', name: 'business.accounting.sampleCashEntries', component: 'table', revision: bound.body['appRevision'] });
-        const asked = await post({ layer: 'screens', name: 'business.accounting.cashBook', revision: again.body['appRevision'] });
+        const asked = await post({ layer: 'screens', name: 'universal.screen.recordTable', revision: again.body['appRevision'] });
         const cash = await get('state?path=$.data.cashEntries');
 
         // Assert: a preset is made the owner's theme under a theme name and is the app's default
