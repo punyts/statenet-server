@@ -3,13 +3,24 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database } from '@punyts/statenet-pg';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { actionWrites, screenFits } from '@punyts/statenet/edge';
-import { columnTitleWrites, columnWrites, rowWrites, showsWrites } from '@punyts/statenet/edge';
-import type { DataSet, DataSlot } from '@punyts/statenet/edge';
-import { computedRule } from '@punyts/statenet/edge';
-import { requiredMarks, saveGuard } from '@punyts/statenet/edge';
-import { libraryOf, readAppScope, readNode, readScope, readScreens, readState } from '@punyts/statenet/edge';
-import type { EditorLibrary, EditorSource, Library } from '@punyts/statenet/edge';
+import {
+    actionWrites,
+    appScope,
+    columnTitleWrites,
+    columnWrites,
+    computedRule,
+    libraryOf,
+    nodeInfo,
+    nodeScope,
+    readScreens,
+    readState,
+    requiredMarks,
+    rowWrites,
+    saveGuard,
+    screenFits,
+    showsWrites
+} from '@punyts/stateui-app/document';
+import type { DataSet, DataSlot, EditorLibrary, EditorSource, Library } from '@punyts/stateui-app/document';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
@@ -79,11 +90,11 @@ describe("The editor's inspector routes", () => {
         const path = url.searchParams.get('path');
         const answer: unknown =
             url.pathname === '/node'
-                ? readNode(document, source, library, path ?? '')
+                ? nodeInfo(document, source, library, path ?? '')
                 : url.pathname === '/scope'
                   ? path === null
-                      ? readAppScope(document, source, library)
-                      : readScope(document, source, library, path)
+                      ? appScope(document, source, library)
+                      : nodeScope(document, source, library, path)
                   : url.pathname === '/screens'
                     ? readScreens(document, source.revision)
                     : readState(document, (await tool(tools, 'ui_state_get', { app: 'notes', path: '$.data', full: true }))['value'], library);
@@ -157,8 +168,8 @@ describe("The editor's inspector routes", () => {
         expect(served.status).toBe(200);
         expect(body.fallback).toBeUndefined();
         expect(Object.keys(stage.children)).toEqual(expect.arrayContaining(['nameCorner', 'shareCorner', 'rail', 'zoom', 'chat', 'chatBar', 'library', 'inspector', 'share', 'prefs']));
-        // The blocks are a modal with a tab per layer and a grid of cards, each an icon and a name; the inspector keeps Properties and State
-        expect(Object.keys((stage.children['inspector'] as Node).children['tabs']!.children)).toEqual(['properties', 'state']);
+        // The blocks are a modal with a tab per layer and a grid of cards, each an icon and a name; the inspector has Properties, Style, Events and Data
+        expect(Object.keys((stage.children['inspector'] as Node).children['tabs']!.children)).toEqual(['properties', 'style', 'events', 'data']);
         const library = stage.children['library'] as Node & { component: string; body: Node & { children: Record<string, Node & Record<string, unknown>> } };
         expect(library.component).toBe('modal');
         expect(Object.keys(library.body.children['layer']!['options'] as object)).toEqual(['components', 'screens', 'themes', 'data', 'logic']);
@@ -262,29 +273,30 @@ describe("The editor's inspector routes", () => {
     });
 
     it("should give a copied screen's named parts free names, with the links of the copy following them", async () => {
-        // Arrange: the title is named and the list hides while the title does
-        await write([
-            { op: 'set', path: '$.screens.home.children.title.@id', value: 'heading' },
-            { op: 'set', path: '$.screens.home.children.list.<-hidden', value: '#heading.hidden' }
+        // Arrange: a named switch, and the list hides while it is on
+        const named = await write([
+            { op: 'add', path: '$.screens.home', key: 'hide', value: { component: 'switch', '@id': 'hider' } },
+            { op: 'set', path: '$.screens.home.children.list.<-hidden', value: '#hider.checked' }
         ]);
 
         // Act
         const copied = await screens({ action: 'copy', name: 'home', to: 'home-copy' });
-        const title = (await get(`/node?path=${encodeURIComponent('$.screens.home-copy.children.title')}`)).body;
+        const hide = (await get(`/node?path=${encodeURIComponent('$.screens.home-copy.children.hide')}`)).body;
         const list = (await get(`/node?path=${encodeURIComponent('$.screens.home-copy.children.list')}`)).body;
-        const original = (await get(`/node?path=${encodeURIComponent('$.screens.home.children.title')}`)).body;
+        const original = (await get(`/node?path=${encodeURIComponent('$.screens.home.children.hide')}`)).body;
 
         // Assert
+        expect(named.status, JSON.stringify(named.body)).toBe(200);
         expect(copied.status).toBe(200);
-        expect(title['settings']).toMatchObject({ '@id': 'heading2' });
-        expect(list['settings']).toMatchObject({ '<-hidden': '#heading2.hidden' });
-        expect(original['settings']).toMatchObject({ '@id': 'heading' });
+        expect(hide['id']).toBe('hider2');
+        expect(list['settings']).toMatchObject({ '<-hidden': '#hider2.checked' });
+        expect(original['id']).toBe('hider');
 
         // Afterwards: the app as it was, for the tests after this one
         await screens({ action: 'delete', name: 'home-copy' });
         await write([
             { op: 'remove', path: '$.screens.home.children.list.<-hidden' },
-            { op: 'remove', path: '$.screens.home.children.title.@id' }
+            { op: 'remove', path: '$.screens.home.children.hide' }
         ]);
     });
 
@@ -398,8 +410,8 @@ describe("The editor's inspector routes", () => {
             commandValues: {},
             commandNeeds: {},
             screens: [expect.objectContaining({ name: 'about' }), expect.objectContaining({ name: 'home' })],
-            // The panel around it takes commands of its own, so it is what $parent means for the field
-            parent: { path: '$.screens.home', component: 'panel', commands: [], commandValues: {}, commandNeeds: {}, fields: ['entry'] },
+            // The panel around it takes no commands, so nothing is what $parent means for the field
+            parent: null,
             namedBy: [{ kind: 'link', path: '$.screens.home.children.echo.<-_text', node: '$.screens.home.children.echo', tree: 'home', value: '#entry.value' }]
         });
         expect(field.body['takenNames']).toEqual(expect.arrayContaining(['home', 'about', 'title', 'list', 'a', 'b', 'echo']));
@@ -470,7 +482,7 @@ describe("The editor's inspector routes", () => {
         expect(saved.body['warnings']).toEqual([]);
         expect(saved.body['appRevision']).toBe((named.body['revision'] as number) + 1);
         expect(scope['units']).toEqual([
-            { unit: 'rules.addNotePressed', trigger: '#addNote.pressed', save: { into: '$.data.notes', fields: { title: 'noteTitle' }, form: null, clear: true, then: 'about', result: 'rules.addNoteSaved', required: 'rules.addNoteRequired' } }
+            { unit: 'rules.addNotePressed', trigger: '#addNote.pressed', save: { into: '$.data.notes', fields: { title: 'noteTitle' }, form: null, clear: true, then: 'about', result: 'rules.addNoteSaved', required: 'rules.addNoteRequired' }, results: ['rules.addNoteSaved'] }
         ]);
         expect(field['units']).toEqual([]);
         expect(removed.status).toBe(200);

@@ -99,7 +99,7 @@ describe("The editor's blocks routes", () => {
         // Assert: a preset is made the owner's theme under a theme name and is the app's default
         expect(themed.status, JSON.stringify(themed.body)).toBe(200);
         expect(themed.body['theme']).toBe('night-owl');
-        expect(((await get('theme')).body['themes'] as { name: string; isDefault: boolean }[])[0]).toMatchObject({ name: 'night-owl', isDefault: true });
+        expect(((await get('theme')).body['appThemes'] as string[])[0]).toBe('night-owl');
         expect(stale.status).toBe(409);
         // A library dataset is copied with its records and bound once; a screen is asked of the agent, not made here
         expect(bound.status, JSON.stringify(bound.body)).toBe(200);

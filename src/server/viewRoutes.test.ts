@@ -2,8 +2,9 @@ import type { PreviewBrowser, UiToolDefinition } from '@punyts/statenet/stateui'
 import type { Database } from '@punyts/statenet-pg';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { EDITOR_MODELS, libraryOf, readScreen } from '@punyts/statenet/edge';
-import type { EditorLibrary } from '@punyts/statenet/edge';
+import { EDITOR_MODELS } from '@punyts/statenet/edge';
+import { libraryOf, readScreen } from '@punyts/stateui-app/document';
+import type { EditorLibrary } from '@punyts/stateui-app/document';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
@@ -302,29 +303,32 @@ describe("The editor's view routes", () => {
         expect(node('$.tokens')).toBeUndefined();
     });
 
-    it("should answer a theme's tokens in each mode and the other apps that use it, and write one mode's value", async () => {
+    it("should answer the workspace's themes with their values and the other apps that use them, and write one mode's value", async () => {
         // Arrange
-        const before = await get('theme');
+        type ThemePart = { name: string; kind: string; usedBy: string[]; revision: number; values: Record<string, unknown>; dark: Record<string, unknown> };
+        const calm = async (): Promise<{ appThemes: string[]; part: ThemePart | undefined }> => {
+            const body = (await get('theme')).body;
+            return { appThemes: body['appThemes'] as string[], part: (body['parts'] as ThemePart[]).find((part) => part.name === 'calm') };
+        };
+        const before = await calm();
 
         // Act
         const written = await post('theme', {
             action: 'write',
             theme: 'calm',
-            revision: before.body['revision'],
+            revision: before.part?.revision,
             operations: [{ op: 'set', path: 'color.accent.base', value: '#ff6600', overlay: 'dark' }]
         });
-        const after = await get('theme?theme=calm');
+        const after = await calm();
 
         // Assert: a theme's tokens are the theme's, so the answer has no revision of the app for the page to take
-        expect(written.body).not.toHaveProperty('appRevision');
-        expect(before.body['theme']).toBe('calm');
-        expect(before.body['usedBy']).toEqual(['Other']);
-        expect(before.body['modes']).toEqual(expect.arrayContaining(['light', 'dark']));
         expect(written.status, JSON.stringify(written.body)).toBe(200);
-        const accent = (after.body['tokens'] as { path: string; values: Record<string, unknown>; modes: Record<string, unknown> }[]).find((token) => token.path === 'color.accent.base');
-        expect(accent?.modes['dark']).toBe('#ff6600');
-        expect(accent?.values['dark']).toBe('#ff6600');
-        expect(accent?.values['light']).not.toBe('#ff6600');
+        expect(written.body).not.toHaveProperty('appRevision');
+        expect(before.appThemes).toEqual(['calm']);
+        expect(before.part).toMatchObject({ kind: 'theme', usedBy: ['Other'] });
+        expect(after.part?.revision).toBe(written.body['revision']);
+        expect(after.part?.dark['color.accent.base']).toBe('#ff6600');
+        expect(after.part?.values['color.accent.base']).not.toBe('#ff6600');
     });
 
     it("should clone a shared theme into the app's place for it, make a theme, choose the default and remove one", async () => {
@@ -339,7 +343,7 @@ describe("The editor's view routes", () => {
         const made = await post('theme', { action: 'create', theme: 'bold', preset: 'material', revision: cloned.body['appRevision'] });
         const again = await post('theme', { action: 'default', theme: 'bold', revision: cloned.body['appRevision'] });
         const chosen = await post('theme', { action: 'default', theme: 'bold', revision: made.body['appRevision'] });
-        const themes = (await get('theme')).body['themes'] as { name: string; isDefault: boolean }[];
+        const themes = (await get('theme')).body['appThemes'] as string[];
         const removed = await post('theme', { action: 'remove', theme: 'bold', revision: chosen.body['appRevision'] });
         const bad = await post('theme', { action: 'clone', theme: 'calm-notes', to: 'Not A Name', revision: removed.body['appRevision'] });
 
@@ -349,10 +353,10 @@ describe("The editor's view routes", () => {
         expect(removed.body['appRevision']).toBe(start + 4);
         expect(made.status, JSON.stringify(made.body)).toBe(200);
         expect(chosen.status, JSON.stringify(chosen.body)).toBe(200);
-        expect(themes.map((theme) => theme.name)).toEqual(['bold', 'calm-notes']);
-        expect(themes[0]?.isDefault).toBe(true);
+        // The app's default theme is the first it uses
+        expect(themes).toEqual(['bold', 'calm-notes']);
         expect(removed.status, JSON.stringify(removed.body)).toBe(200);
-        expect(((await get('theme')).body['themes'] as { name: string }[]).map((theme) => theme.name)).toEqual(['calm-notes']);
+        expect((await get('theme')).body['appThemes']).toEqual(['calm-notes']);
         expect(bad.status).toBe(400);
     });
 
