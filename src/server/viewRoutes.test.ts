@@ -564,7 +564,6 @@ describe("The editor's view routes", () => {
         const rows = answer['rows'] as Array<Record<string, any>>;
         expect(rows.map((row) => `${row['tree']}:${row['path']}`)).toEqual([
             'app:root._title',
-            'home:root._toggleLabel',
             'home:root.children.title._text',
             'home:root.children.add._title',
             'home:root.children.name._label',
@@ -584,7 +583,6 @@ describe("The editor's view routes", () => {
             'home:root.children.fruit._errors.required',
             'home:root.children.notice._text',
             'home:root.children.notice._closeLabel',
-            'more:root._toggleLabel',
             'more:root.children.intro._text'
         ]);
         const row = (path: string): Record<string, any> | undefined => rows.find((entry) => `${entry['tree']}:${entry['path']}` === path);

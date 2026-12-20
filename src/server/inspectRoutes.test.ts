@@ -399,7 +399,7 @@ describe("The editor's inspector routes", () => {
             commandNeeds: {},
             screens: [expect.objectContaining({ name: 'about' }), expect.objectContaining({ name: 'home' })],
             // The panel around it takes commands of its own, so it is what $parent means for the field
-            parent: { path: '$.screens.home', component: 'panel', commands: ['expand', 'collapse', 'toggle'], commandValues: {}, commandNeeds: {}, fields: ['entry'] },
+            parent: { path: '$.screens.home', component: 'panel', commands: [], commandValues: {}, commandNeeds: {}, fields: ['entry'] },
             namedBy: [{ kind: 'link', path: '$.screens.home.children.echo.<-_text', node: '$.screens.home.children.echo', tree: 'home', value: '#entry.value' }]
         });
         expect(field.body['takenNames']).toEqual(expect.arrayContaining(['home', 'about', 'title', 'list', 'a', 'b', 'echo']));
@@ -1026,14 +1026,14 @@ describe("The editor's inspector routes", () => {
         expect(shown['translations']).toEqual({});
         expect(notice['translations']).toEqual({ _text: {}, _closeLabel: {} });
         expect((notice['library'] as Record<string, unknown>)['_text']).toEqual({ de: 'Nachricht', es: 'Mensaje', fr: 'Message' });
-        // The panel's toggle label is its component's text, which a language the library lacks must translate too
-        expect(root['translations']).toEqual({ _toggleLabel: {} });
+        // A panel holds no texts of its own
+        expect(root['translations']).toEqual({});
         expect(saved.status).toBe(200);
         expect(noticeAfter).toMatchObject({ languages: ['en', 'de', 'fr'], translations: { _text: { fr: 'Avis' } } });
     });
 
     it("should list a text left at its component's default, so translating every listed text leaves the language check with nothing missing", async () => {
-        // Arrange: a panel holding an alert, its close label and the panel's toggle label left at their components' texts
+        // Arrange: a panel holding an alert, and its close label left at its component's texts
         const created = await tool(tools, 'ui_app_create', { name: 'defaults', home: { component: 'panel', children: { a: { component: 'alert', _text: 'Saved' } } } });
         const id = created['id'] as string;
         const appRevision = async (): Promise<number> => (await tool(tools, 'ui_get', { kind: 'apps', name: 'defaults', depth: 0 }))['revision'] as number;
@@ -1061,7 +1061,7 @@ describe("The editor's inspector routes", () => {
         // Assert
         expect(Object.keys(alert['translations'] as object)).toEqual(expect.arrayContaining(['_text', '_closeLabel']));
         expect((alert['library'] as Record<string, unknown>)['_closeLabel']).toMatchObject({ de: expect.any(String) });
-        expect(Object.keys(root['translations'] as object)).toContain('_toggleLabel');
+        expect(root['translations']).toEqual({});
         expect(firstStatus).toBe(200);
         expect(missingAfterFirst).toBe(true);
         expect(statuses.every((status) => status === 200)).toBe(true);
