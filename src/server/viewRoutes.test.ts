@@ -811,6 +811,38 @@ describe("The editor's view routes", () => {
         });
     });
 
+    it("should make, describe, change and delete the owner's components, say who uses each, and refuse a taken or library name and a component in use", async () => {
+        // Arrange
+        const made = await post('components', { action: 'create', name: 'note-card' });
+        await tool(tools, 'ui_app_create', { name: 'shelf', home: { component: 'panel', children: { card: { component: 'note-card' } } } });
+
+        // Act
+        const taken = await post('components', { action: 'create', name: 'note-card' });
+        const library = await post('components', { action: 'create', name: 'button' });
+        const read = await get('components');
+        const own = read.body['components'].find((each: Record<string, unknown>) => each['name'] === 'note-card');
+        const details = await post('components', { action: 'details', name: 'note-card', revision: own.revision, summary: 'A note on a card', category: 'content', purposes: ['show a note on a card', 'pin a short note', 'card with a message'] });
+        const stale = await post('components', { action: 'tree', name: 'note-card', revision: own.revision, tree: { component: 'panel', children: {} } });
+        const tree = await post('components', { action: 'tree', name: 'note-card', revision: details.body['revision'], tree: { component: 'card', children: { text: { component: 'text', _text: 'Note' } } } });
+        const used = await post('components', { action: 'delete', name: 'note-card', revision: tree.body['revision'] });
+        const spare = await post('components', { action: 'create', name: 'spare-card' });
+        const gone = await post('components', { action: 'delete', name: 'spare-card', revision: spare.body['revision'] });
+        const after = await get('components');
+
+        // Assert
+        expect(made.status).toBe(200);
+        expect(own).toMatchObject({ tree: { component: 'panel', children: { text: { component: 'text' } } }, exposes: [{ path: 'children.text._text' }], usedBy: ['shelf'], usedIn: [] });
+        expect(taken).toMatchObject({ status: 400, body: { reason: 'componentTaken', name: 'note-card' } });
+        expect(library).toMatchObject({ status: 400, body: { reason: 'componentReserved', name: 'button' } });
+        expect(details.status).toBe(200);
+        expect(stale.status).toBe(409);
+        expect(tree.status).toBe(200);
+        expect(used).toMatchObject({ status: 400, body: { reason: 'componentUsed', message: '"note-card" is in use, by shelf: take it out of them first.' } });
+        expect(gone).toMatchObject({ status: 200, body: { deleted: true } });
+        expect(after.body['components'].map((each: Record<string, unknown>) => each['name'])).toEqual(['note-card']);
+        expect(after.body['components'][0]).toMatchObject({ summary: 'A note on a card', category: 'content', purposes: ['show a note on a card', 'pin a short note', 'card with a message'], tree: { component: 'card' } });
+    });
+
     it('should keep the view routes to signed-in people who may edit the app', async () => {
         // Act
         const anonymous = await fetch(`${magnetic.origin}/edit/${appId}/views/graph`);

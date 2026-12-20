@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **A route test for the Components view.** A component is made, described, changed and deleted; a taken or library
+  name, a stale revision and a component in use are refused. Test: `src/server/viewRoutes.test.ts`.
 - **A route test for Make component.** A part becomes an owner component and the node that uses it; a taken name, a
   root and a stale revision are refused. Test: `src/server/inspectRoutes.test.ts`.
 - **Route tests for the editor's fixes.** A taken dataset name answers 400; an empty dataset is made; Save a record's
