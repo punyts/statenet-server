@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Route tests for the Components view's scope and the universal org.** A component is made for the view's app by
+  default and for the owner with `scope: 'owner'`; the read gives the owner kind, the app and the universal list; the
+  start installs the universal org. Tests: `src/server/viewRoutes.test.ts`, `src/server/startEdge.test.ts`,
+  `src/storage/ownerNumbers.test.ts`.
 - **A route test for the Components view.** A component is made, described, changed and deleted; a taken or library
   name, a stale revision and a component in use are refused. Test: `src/server/viewRoutes.test.ts`.
 - **A route test for Make component.** A part becomes an owner component and the node that uses it; a taken name, a

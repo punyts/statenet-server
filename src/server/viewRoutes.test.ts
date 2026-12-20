@@ -811,9 +811,9 @@ describe("The editor's view routes", () => {
         });
     });
 
-    it("should make, describe, change and delete the owner's components, say who uses each, and refuse a taken or library name and a component in use", async () => {
-        // Arrange
-        const made = await post('components', { action: 'create', name: 'note-card' });
+    it("should make, describe, change and delete the owner's components, say who uses each, refuse a taken or library name and a component in use, and make one for the view's app alone by default", async () => {
+        // Arrange: a component for every app of the owner, which another app uses
+        const made = await post('components', { action: 'create', name: 'note-card', scope: 'owner' });
         await tool(tools, 'ui_app_create', { name: 'shelf', home: { component: 'panel', children: { card: { component: 'note-card' } } } });
 
         // Act
@@ -825,12 +825,17 @@ describe("The editor's view routes", () => {
         const stale = await post('components', { action: 'tree', name: 'note-card', revision: own.revision, tree: { component: 'panel', children: {} } });
         const tree = await post('components', { action: 'tree', name: 'note-card', revision: details.body['revision'], tree: { component: 'card', children: { text: { component: 'text', _text: 'Note' } } } });
         const used = await post('components', { action: 'delete', name: 'note-card', revision: tree.body['revision'] });
-        const spare = await post('components', { action: 'create', name: 'spare-card' });
+        const spare = await post('components', { action: 'create', name: 'spare-card', category: 'forms' });
+        const scoped = (await get('components')).body['components'].find((each: Record<string, unknown>) => each['name'] === 'spare-card');
         const gone = await post('components', { action: 'delete', name: 'spare-card', revision: spare.body['revision'] });
         const after = await get('components');
 
         // Assert
         expect(made.status).toBe(200);
+        expect(read.body).toMatchObject({ owner: 'person', app: expect.any(String) });
+        expect(read.body['universal']).toEqual(expect.any(Array));
+        expect(own['app']).toBeUndefined();
+        expect(scoped).toMatchObject({ app: read.body['app'], category: 'forms' });
         expect(own).toMatchObject({ tree: { component: 'panel', children: { text: { component: 'text' } } }, exposes: [{ path: 'children.text._text' }], usedBy: ['shelf'], usedIn: [] });
         expect(taken).toMatchObject({ status: 400, body: { reason: 'componentTaken', name: 'note-card' } });
         expect(library).toMatchObject({ status: 400, body: { reason: 'componentReserved', name: 'button' } });

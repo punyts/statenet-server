@@ -292,7 +292,7 @@ describe('Magnetic limits', () => {
     });
 
     // A start installs every seed owner, the library's thousand namespaces among them
-    it('should install the seed owners, the library with its released bodies, give a new workspace the showcase and the demo as its starters, open the shapes org showcase board to everyone, and let it link a library part and a theme org theme', async () => {
+    it('should install the seed owners, the library with its released bodies, give a new workspace the showcase and the demo as its starters, open the universal org showcase board to everyone, and let it link a library part and a theme org theme', async () => {
         // Arrange
         const magnetic = await start({ starter: 'showcase' });
         try {
@@ -303,7 +303,7 @@ describe('Magnetic limits', () => {
 
             // Assert
             expect(home.apps.map((app) => app.name).sort()).toEqual(['component-showcase', 'lumen-desktop', 'northwind-ops', 'shape-showcase-board', 'tide-admin', 'tide-store']);
-            // the board is the shapes org's, which every person uses: no copy in the workspace, and its editor sends them to it
+            // the board is the universal org's, which every person uses: no copy in the workspace, and its editor sends them to it
             const board = home.apps.find((app) => app.name === 'shape-showcase-board');
             expect(board?.own).toBe(false);
             const boardPage = await fetch(`${magnetic.origin}/apps/${board?.id}`, { headers: { Cookie: cookie } });
