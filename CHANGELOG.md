@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **A route test for Make component.** A part becomes an owner component and the node that uses it; a taken name, a
+  root and a stale revision are refused. Test: `src/server/inspectRoutes.test.ts`.
 - **Route tests for the editor's fixes.** A taken dataset name answers 400; an empty dataset is made; Save a record's
   rules run in the browser. Tests: `src/server/viewRoutes.test.ts`, `src/server/inspectRoutes.test.ts`.
 - **The agent's `knowledge_search`.** `serve` reads the product's `knowledge/` (`readKnowledgeCorpus`) and, with an

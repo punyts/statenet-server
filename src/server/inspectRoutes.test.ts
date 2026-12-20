@@ -1081,6 +1081,53 @@ describe("The editor's inspector routes", () => {
         expect((alertAfter['translations'] as Record<string, unknown>)['_closeLabel']).toEqual({ 'pt-BR': 'x' });
     });
 
+    it('should make a part a component of the owner and use it in the place of the part, and refuse a root or a name taken', async () => {
+        // Arrange: a box with a heading, a linked text and a button that acts
+        const box = {
+            component: 'panel',
+            children: {
+                heading: { component: 'text', textRole: 'heading', _text: 'Note' },
+                shown: { component: 'text', '@id': 'shownTitle', '<-_text': '$.data.notes.n1.title' },
+                go: { component: 'button', _title: 'Open', on: { press: [{ command: 'set', target: '$.data.notes.n1.done', value: true }] } }
+            }
+        };
+        const added = await write([{ op: 'add', path: '$.screens.home', key: 'box', value: box }]);
+
+        // Act
+        const made = await send('components', { path: '$.screens.home.children.box', name: 'note-box', revision: await revision() });
+        const again = await send('components', { path: '$.screens.home.children.list', name: 'note-box', revision: await revision() });
+        const root = await send('components', { path: '$.screens.home', name: 'home-box', revision: await revision() });
+        const stale = await send('components', { path: '$.screens.home.children.list', name: 'list-box', revision: (await revision()) - 1 });
+        const component = await tool(tools, 'ui_get', { kind: 'components', name: 'note-box' });
+        const stored = ((await magnetic.workspaces.get(aliceUser())).parts.findByName('apps', 'notes'));
+        const node = ((await stored)?.body as unknown as { screens: { home: { root: { children: Record<string, unknown> } } } }).screens.home.root.children['box'];
+        const shown = await get('/node?path=$.screens.home.children.box');
+
+        try {
+            // Assert
+            expect(added.status).toBe(200);
+            expect(made.status).toBe(200);
+            expect(made.body).toMatchObject({ component: 'note-box', revision: expect.any(Number) });
+            expect(JSON.stringify(component)).toContain('"heading"');
+            expect(JSON.stringify(component)).not.toContain('$.data.notes');
+            expect(node).toEqual({
+                component: 'note-box',
+                children: {
+                    shown: { '@id': 'shownTitle', '<-_text': '$.data.notes.n1.title' },
+                    go: { on: { press: [{ command: 'set', target: '$.data.notes.n1.done', value: true }] } }
+                }
+            });
+            // The inspector reads the part as one node
+            expect(shown.status).toBe(200);
+            expect(again.status).toBe(400);
+            expect(again.body['message']).toBe('You already have a component named "note-box": give another name.');
+            expect(root.status).toBe(400);
+            expect(stale.status).toBe(409);
+        } finally {
+            await write([{ op: 'remove', path: '$.screens.home.children.box' }]);
+        }
+    });
+
     it('should keep the inspector routes to signed-in owners', async () => {
         // Act
         const anonymous = await fetch(`${magnetic.origin}/edit/${appId}/source`);
