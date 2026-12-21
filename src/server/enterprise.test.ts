@@ -5,8 +5,9 @@ import type { AgentModel, ModelMessage } from '@punyts/statenet/edge';
 import { startMockOidcProvider } from '@punyts/statenet/edge/testing';
 import type { MockOidcProvider } from '@punyts/statenet/edge/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
+import { giveCredit } from '../testing/credit.js';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
-import { NO_PERSONAL_APPS, ORG_BUDGET_SPENT } from '@punyts/statenet/edge';
+import { ORG_BUDGET_SPENT, ORG_NO_AGENT } from '@punyts/statenet/edge';
 import { SSO_REQUIRED } from '@punyts/statenet/edge';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
@@ -144,11 +145,11 @@ describe('Enterprise controls', () => {
 
         // Assert
         expect(byAdmin.status).toBe(200);
-        expect(await byAdmin.json()).toMatchObject({ retentionDays: 30, monthlyBudget: 50, personalWorkspaces: true, externalLinks: false });
+        expect(await byAdmin.json()).toMatchObject({ retentionDays: 30, monthlyBudget: 50, externalLinks: false });
         expect(ssoByAdmin.status).toBe(403);
         expect(badModel.status).toBe(400);
         expect(badPolicy.status).toBe(400);
-        expect(await cleared.json()).toEqual({ personalWorkspaces: true, externalLinks: false, autoJoin: false, requireSso: false, grantsInOrg: false, connections: true, agentWeb: true, deviceTokens: true });
+        expect(await cleared.json()).toEqual({ externalLinks: false, autoJoin: false, requireSso: false, grantsInOrg: false, connections: true, agentWeb: true, deviceTokens: true });
         expect((await magnetic.orgs.auditLog(aliceId, orgId)).filter((event) => event['action'] === 'policy.changed')).toHaveLength(2);
     });
 
@@ -246,13 +247,14 @@ describe('Enterprise controls', () => {
         expect(appAfter.status).toBe(404);
     });
 
-    it("should refuse turns in the org's apps once its monthly budget is spent, and nowhere else; and hold its people to its models", async () => {
+    it("should refuse turns in the org's apps once its monthly budget is spent, or without one, and not in their own apps paid for by their credit; and hold its people to its models", async () => {
         // Arrange
         const made = await json(`/orgs/${orgId}/apps`, alice, 'POST', { name: 'Budgeted' });
         const appId = ((await made.json()) as { id: string }).id;
         const own = await fetch(`${magnetic.origin}/new`, { method: 'POST', headers: { Cookie: alice, Origin: magnetic.origin, Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=mine' });
         const ownId = ((await own.json()) as { id: string }).id;
         await magnetic.policies.set(aliceId, orgId, { monthlyBudget: 0.5, agentModels: ['claude-haiku-5-5'] });
+        await giveCredit(magnetic.database, aliceId, 5);
         const turn = (id: string, model?: string): Promise<Response> => json(`/edit/${id}/turns`, alice, 'POST', { text: 'Add a title', ...(model !== undefined && { model }) });
 
         // Act
@@ -261,9 +263,11 @@ describe('Enterprise controls', () => {
         while (magnetic.turns.isRunning(aliceId)) await new Promise((resolve) => setTimeout(resolve, 10));
         await magnetic.budgets.charge(aliceId, 0.6, { workspaceId, appId });
         const spent = await turn(appId);
-        const personal = await turn(ownId, 'claude-opus-5-5');
+        const ownTurn = await turn(ownId, 'claude-opus-5-5');
         while (magnetic.turns.isRunning(aliceId)) await new Promise((resolve) => setTimeout(resolve, 10));
         const spend = (await (await json(`/orgs/${orgId}/spend`, bob, 'GET')).json()) as { month: number; budget: number; byPersonAndApp: Array<{ userId: string; dollars: number }> };
+        await magnetic.policies.set(aliceId, orgId, { monthlyBudget: null });
+        const noBudget = await turn(appId);
 
         // Assert
         expect(opus.status).toBe(409);
@@ -271,32 +275,23 @@ describe('Enterprise controls', () => {
         expect(beforeSpent.status).toBe(202);
         expect(spent.status).toBe(409);
         expect(((await spent.json()) as { message: string }).message).toBe(ORG_BUDGET_SPENT);
-        expect(personal.status).toBe(202);
+        expect(ownTurn.status).toBe(202);
         expect(spend.budget).toBe(0.5);
         expect(spend.month).toBeGreaterThanOrEqual(0.6);
         expect(spend.byPersonAndApp[0]).toMatchObject({ userId: aliceId });
-        await magnetic.policies.set(aliceId, orgId, { monthlyBudget: null, agentModels: null });
+        expect(noBudget.status).toBe(409);
+        expect(((await noBudget.json()) as { message: string }).message).toBe(ORG_NO_AGENT);
+        await magnetic.policies.set(aliceId, orgId, { monthlyBudget: 50, agentModels: null });
     });
 
-    it('should make a new app in the org when the org keeps apps in the org, and refuse one to a member who may not build', async () => {
-        // Arrange
-        await magnetic.policies.set(aliceId, orgId, { personalWorkspaces: false });
-        const make = (): Promise<Response> => fetch(`${magnetic.origin}/new`, { method: 'POST', headers: { Cookie: bob, Origin: magnetic.origin, Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=side-project' });
-        const workspaceId = (await magnetic.orgs.of(bobId)).find((org) => org.id === orgId)?.workspaceId as string;
-
+    it("should make a new app in the person's own workspace, whatever their orgs", async () => {
         // Act
-        const made = await make();
+        const made = await fetch(`${magnetic.origin}/new`, { method: 'POST', headers: { Cookie: bob, Origin: magnetic.origin, Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=side-project' });
         const madeId = ((await made.json()) as { id: string }).id;
-        await magnetic.database.query("UPDATE org_member SET role = 'member' WHERE org_id = $1 AND user_id = $2", [orgId, bobId]);
-        const refused = await make();
-        await magnetic.database.query("UPDATE org_member SET role = 'admin' WHERE org_id = $1 AND user_id = $2", [orgId, bobId]);
 
         // Assert
         expect(made.status).toBe(201);
-        expect((await magnetic.access.visibleApps(bobId, workspaceId)).get(madeId)).toBe('manage');
-        expect(refused.status).toBe(403);
-        expect(await refused.json()).toEqual({ message: NO_PERSONAL_APPS });
-        await magnetic.policies.set(aliceId, orgId, { personalWorkspaces: true });
+        expect((await magnetic.access.visibleApps(bobId, bobId)).get(madeId)).toBe('manage');
     });
 
     it('should never let an audit event be changed or deleted', async () => {

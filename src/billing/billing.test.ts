@@ -55,7 +55,7 @@ describe('Stripe events', () => {
     });
 });
 
-describe('Buying agent use after the allowance', () => {
+describe("Buying agent use for one's own apps", () => {
     let test: TestDatabase;
     let magnetic: RunningPgEdge;
     let alice: { id: string; cookie: string };
@@ -87,7 +87,7 @@ describe('Buying agent use after the allowance', () => {
             devUsers: ['alice'],
             starter: 'none',
             browser: noBrowser,
-            agent: { budgets: { perUserTotal: 5, dailyPerUser: 1, monthly: 100 } },
+            agent: { budgets: { dailyPerUser: 1, monthly: 100 } },
             payments: { stripe: { secretKey: 'sk_test_unit', webhookSecret: WEBHOOK_SECRET, fetch: fakeStripe } }
         });
         // the amounts to buy are a setting
@@ -102,12 +102,12 @@ describe('Buying agent use after the allowance', () => {
         await test.drop();
     });
 
-    it('should show the allowance and the amounts to add, each leaving for its checkout page', async () => {
+    it('should show nothing left to use and the amounts to add, each leaving for its checkout page', async () => {
         // Act
         const data = await page();
 
         // Assert
-        expect(data['$.data.billing']).toMatchObject({ included: '$5.00', left: '$5.00', limited: true, canAdd: true, notice: '', error: '' });
+        expect(data['$.data.billing']).toMatchObject({ added: '$0.00', left: '$0.00', canAdd: true, notice: '', error: '' });
         expect(Object.values(data['$.data.topUps'] ?? {})).toEqual([
             { id: 'r0', label: 'Add $10.00', href: '/settings/billing/pay?amount=10' },
             { id: 'r1', label: 'Add $25.00', href: '/settings/billing/pay?amount=25' }
@@ -136,10 +136,9 @@ describe('Buying agent use after the allowance', () => {
         expect(asked).toHaveLength(1);
     });
 
-    it('should refuse the agent past the allowance, then add a paid checkout once, however often the news comes', async () => {
-        // Arrange: alice spent her allowance, more than a day's limit too
-        await magnetic.budgets.charge(alice.id, 5.5);
-        expect(await magnetic.budgets.check(alice.id)).toBe('You have used your $5 of agent use. Add more under Agent use on Your apps. Everything else still works: your apps, editing by hand and sharing.');
+    it('should refuse the agent in her own apps until she adds some, then add a paid checkout once, however often the news comes', async () => {
+        // Arrange: alice has added nothing
+        expect(await magnetic.budgets.check(alice.id, alice.id)).toBe('The agent in your own apps runs on agent use you add, and you have none. Add some under Agent use on Your apps. Everything else still works: your apps, editing by hand and sharing.');
         expect((await page('?paid=cs_test_1'))['$.data.billing']).toMatchObject({ notice: expect.stringContaining('Your payment is being confirmed'), pending: '/settings/billing?paid=cs_test_1' });
 
         // Act
@@ -147,9 +146,11 @@ describe('Buying agent use after the allowance', () => {
         expect((await deliver(body)).status).toBe(200);
         expect((await deliver(body)).status).toBe(200);
 
-        // Assert: $10 added once; paid use is not held to the daily limit
-        expect((await magnetic.budgets.spent(alice.id)).bought).toBe(10);
-        expect(await magnetic.budgets.check(alice.id)).toBeUndefined();
+        // Assert: $10 added once; her own use is not held to the daily limit
+        expect((await magnetic.budgets.spent(alice.id)).credit).toBe(10);
+        await magnetic.budgets.charge(alice.id, 0.5, { workspaceId: alice.id });
+        await magnetic.budgets.charge(alice.id, 1, { workspaceId: '00000000-0000-4000-8000-0000000000b1' });
+        expect(await magnetic.budgets.check(alice.id, alice.id)).toBeUndefined();
         const data = await page('?paid=cs_test_1');
         expect(data['$.data.billing']).toMatchObject({ notice: '$10.00 of agent use is added. Thank you.', left: '$9.50', pending: '' });
         expect(Object.values(data['$.data.payments'] ?? {})).toContainEqual(expect.objectContaining({ what: 'Payment', amount: '$10.00' }));
@@ -158,7 +159,7 @@ describe('Buying agent use after the allowance', () => {
     it('should add nothing for a forged event or one for no one', async () => {
         expect((await deliver(paidEvent('cs_forged', alice.id, 100000), 'whsec_forged')).status).toBe(400);
         expect((await deliver(paidEvent('cs_nobody', '00000000-0000-4000-8000-000000000999', 1000))).status).toBe(200);
-        expect((await magnetic.budgets.spent(alice.id)).bought).toBe(10);
+        expect((await magnetic.budgets.spent(alice.id)).credit).toBe(10);
     });
 
     it('should take a refund off, and refuse the agent once what was added is spent', async () => {
@@ -167,9 +168,9 @@ describe('Buying agent use after the allowance', () => {
         expect((await deliver(refundEvent('cs_test_1', 1000))).status).toBe(200);
 
         // Assert: the refunded total, not the sum of the news
-        expect((await magnetic.budgets.spent(alice.id)).bought).toBe(0);
+        expect((await magnetic.budgets.spent(alice.id)).credit).toBe(0);
         expect(Object.values((await page())['$.data.payments'] ?? {})).toContainEqual(expect.objectContaining({ what: 'Refund', amount: '−$10.00' }));
-        expect(await magnetic.budgets.check(alice.id)).toContain('your $5 of agent use');
+        expect(await magnetic.budgets.check(alice.id, alice.id)).toContain('you have none');
     });
 });
 

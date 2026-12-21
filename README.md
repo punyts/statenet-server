@@ -35,13 +35,13 @@ What it builds on:
 `statenet-server --help` lists every option. `serve` needs `--product <dir>` (`EDGE_PRODUCT`).
 Its environment variables are `EDGE_*`, such as `EDGE_DATABASE_URL`, `EDGE_SECRET_KEY`, `EDGE_PUBLIC_ORIGIN`;
 `EDGE_MAIL_SERVICE` names the service in the emails and is needed with `EDGE_MAIL_FROM`. The service's name, the
-beta's places, the amounts of agent use to buy, the server orgs' names and the operator and privacy contact are not
+amounts of agent use to buy, the company org's name and the operator and privacy contact are not
 options: they are the system owner's dataset `settings`, which admins edit on Admin, Settings (`/admin/settings`).
 
 It reports the advisory locks it holds as `statenet-server.lock` (the key's kind, `files` or `errors`, and the `ms` waited).
 
 From the workspace root: `npm run db`, `npm run edge:build`, then `npm run edge` (dev users alice and bob, the mock
-provider and agent), `npm run edge:beta` (the beta as hosted, `docker/beta.dev.env`) or `npm run edge:live` (the
+provider and agent) or `npm run edge:live` (the
 real Claude API with `ANTHROPIC_API_KEY` from the root `.env`). Open `http://127.0.0.1:4300/`.
 
 ## Develop

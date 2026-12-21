@@ -149,13 +149,10 @@ describe("The server's own orgs", () => {
         await test.drop();
     });
 
-    it('should make the company and beta orgs with their budgets, and invite and email each admin once as an owner', async () => {
+    it('should make the company org with its budget, and invite and email each admin once as an owner', async () => {
         // Arrange
         const mailer = memoryMailer();
-        const serverOrgs = [
-            { slug: 'acme', kind: 'company' as const, pages: true as const, monthlyBudget: 50 },
-            { slug: 'beta', kind: 'beta' as const, monthlyBudget: 500 }
-        ];
+        const serverOrgs = [{ slug: 'acme', pages: true as const, monthlyBudget: 50 }];
         const start = (): Promise<RunningPgEdge> => startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, starter: 'none', browser: noBrowser, mailer, admins: ['owner@example.com'], serverOrgs });
 
         // Act: two starts, as after a deploy
@@ -163,21 +160,16 @@ describe("The server's own orgs", () => {
         await first.stop();
         const second = await start();
         const acme = await second.orgs.bySlug('acme');
-        const beta = await second.orgs.bySlug('beta');
         const acmePolicy = await second.policies.get(acme?.id as string);
-        const betaPolicy = await second.policies.get(beta?.id as string);
         await second.stop();
 
         // Assert
         expect(acme?.name).toBe('acme');
-        expect(beta?.name).toBe('Magnetic beta');
-        expect(acmePolicy).toMatchObject({ personalWorkspaces: false, monthlyBudget: 50 });
-        expect(betaPolicy).toMatchObject({ personalWorkspaces: false, monthlyBudget: 500 });
+        expect(acmePolicy).toMatchObject({ monthlyBudget: 50 });
         expect(mailer.sent.map((mail) => [mail.to, mail.orgName, mail.inviterName, mail.role])).toEqual([
-            ['owner@example.com', 'acme', 'Magnetic', 'owner'],
-            ['owner@example.com', 'Magnetic beta', 'Magnetic', 'owner']
+            ['owner@example.com', 'acme', 'Magnetic', 'owner']
         ]);
         expect(mailer.sent[0]?.link).toMatch(/\/invites\/[A-Za-z0-9_-]{43}$/);
-        expect((await test.db.query('SELECT created_by FROM org_invite')).rows).toEqual([{ created_by: null }, { created_by: null }]);
+        expect((await test.db.query('SELECT created_by FROM org_invite')).rows).toEqual([{ created_by: null }]);
     });
 });

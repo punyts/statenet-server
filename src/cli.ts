@@ -23,8 +23,6 @@ import { importPeople } from './storage/importFiles.js';
 import type { OidcProvider } from '@punyts/statenet/edge';
 import { MockAgentModel } from '@punyts/statenet/edge/testing';
 import { startMockOidcProvider } from '@punyts/statenet/edge/testing';
-import { seedBeta } from './testing/betaPersonas.js';
-import type { SeededBeta } from './testing/betaPersonas.js';
 
 /** The embedder the options name; the local model only when its package is installed, as it never falls back to another */
 async function embedderOf(kind: 'local' | 'hash' | 'off', modelCache: string | undefined): Promise<Embedder | undefined> {
@@ -264,28 +262,12 @@ async function main(): Promise<void> {
         process.exitCode = 2;
         return;
     }
-    let seeded: SeededBeta | undefined;
-    if (options.seed !== undefined) {
-        if (!['127.0.0.1', '::1', 'localhost'].includes(options.host.toLowerCase())) {
-            process.stderr.write('statenet-server: --seed is only allowed on a loopback host\n');
-            process.exitCode = 2;
-            return;
-        }
-        seeded = await seedBeta(database, { scenario: options.seed, slug: options.betaOrg as string, orgName: seedSettings(product.seed).betaOrgName, places: seedSettings(product.seed).places, allowance: options.userAllowance ?? 5, ...(options.betaBudget !== undefined && { budget: options.betaBudget }), ...(options.internalOrg !== undefined && { internal: { slug: options.internalOrg, ...(options.internalBudget !== undefined && { budget: options.internalBudget }) } }) });
-        const { personas, testers, placesTaken, places } = seeded.made;
-        process.stderr.write(`statenet-server: seeded ${options.seed}: ${personas} new personas, ${testers} new testers, ${placesTaken} of ${places} places taken\n`);
-    }
-    const devUsers = seeded === undefined ? options.devUsers : [...new Set([...seeded.devUsers, ...options.devUsers])];
-    const admins = seeded === undefined ? options.admins : [...new Set([...options.admins, seeded.adminEmail])];
-    // A seeded beta's mock turns cost about 15 cents (three requests priced as the dearest model), so its allowances move
-    const mockUsage = seeded === undefined ? undefined : { input_tokens: 5000, output_tokens: 1500, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
     const providers: OidcProvider[] = options.linkedIn === undefined ? [] : [linkedInProvider(options.linkedIn.clientId, options.linkedIn.clientSecret, { pkce: options.linkedIn.pkce })];
     const mock = options.mockProvider ? await startMockOidcProvider() : undefined;
     if (mock !== undefined) providers.push({ name: 'mock', label: 'Sign in with the mock provider', issuer: mock.issuer, clientId: mock.clientId, clientSecret: mock.clientSecret });
-    // The company org and the beta org, made at start with their admins invited (docs/design/magnetic-orgs-and-invites.md)
+    // The company org, made at start with its admins invited (docs/design/magnetic-orgs-and-invites.md)
     const serverOrgs: ServerOrg[] = [
-        ...(options.internalOrg !== undefined ? [{ slug: options.internalOrg, kind: 'company' as const, pages: true as const, ...(options.internalBudget !== undefined && { monthlyBudget: options.internalBudget }) }] : []),
-        ...(options.betaOrg !== undefined ? [{ slug: options.betaOrg, kind: 'beta' as const, ...(options.betaBudget !== undefined && { monthlyBudget: options.betaBudget }) }] : [])
+        ...(options.internalOrg !== undefined ? [{ slug: options.internalOrg, pages: true as const, ...(options.internalBudget !== undefined && { monthlyBudget: options.internalBudget }) }] : []),
     ];
     const network = options.network === undefined ? undefined : await networkOf(options.network, options.dataDir);
     // The product's knowledge corpus, which the agent searches with knowledge_search when there is an embedder
@@ -301,8 +283,7 @@ async function main(): Promise<void> {
         port: options.port,
         ...(options.runtimePort !== undefined && { runtimePort: options.runtimePort }),
         report: reporter.report,
-        devUsers,
-        ...(seeded !== undefined && { devProfiles: seeded.profiles }),
+        devUsers: options.devUsers,
         starter: options.starter,
         agentBrowser: options.agentBrowser,
         ...(options.runtimeDir !== undefined && { runtimeDir: options.runtimeDir }),
@@ -314,13 +295,13 @@ async function main(): Promise<void> {
         ...(options.mail !== undefined && { mailer: sesMailer(options.mail) }),
         ...(options.statenet !== undefined && { statenet: options.statenet }),
         ...(options.stripe !== undefined && { payments: { stripe: options.stripe } }),
-        ...(admins.length > 0 && { admins }),
+        ...(options.admins.length > 0 && { admins: options.admins }),
         ...(serverOrgs.length > 0 && { serverOrgs }),
-        agent: { ...(options.mockAgent && { model: new MockAgentModel(undefined, mockUsage) }), modelName: options.model, ...(options.models !== undefined && { models: options.models }), effort: options.effort, web: options.agentWeb, budgets: { dailyPerUser: options.dailyBudget, perUserTotal: options.userAllowance, betaOrg: options.betaOrg, monthly: options.monthlyBudget } }
+        agent: { ...(options.mockAgent && { model: new MockAgentModel() }), modelName: options.model, ...(options.models !== undefined && { models: options.models }), effort: options.effort, web: options.agentWeb, budgets: { dailyPerUser: options.dailyBudget, monthly: options.monthlyBudget } }
     });
     for (const provider of server.signIn.providers) process.stderr.write(`statenet-server: ${provider.name} redirect URI ${server.signIn.redirectUri(provider.name)}\n`);
     if (options.mockAgent) process.stderr.write('statenet-server: agent is the scripted mock agent; no API calls\n');
-    else process.stderr.write(`statenet-server: agent ${options.model} by default (${options.effort}), budget ${[options.userAllowance !== undefined && `$${options.userAllowance} per user in all${options.betaOrg !== undefined ? ` of the beta org ${options.betaOrg}` : ''}`, options.dailyBudget !== undefined && `$${options.dailyBudget} per user per day`, `$${options.monthlyBudget} per month`].filter(Boolean).join(', ')}${process.env['ANTHROPIC_API_KEY'] === undefined ? '; ANTHROPIC_API_KEY is not set, so agent turns will fail' : ''}\n`);
+    else process.stderr.write(`statenet-server: agent ${options.model} by default (${options.effort}), budget ${[options.dailyBudget !== undefined && `$${options.dailyBudget} per user per day`, `$${options.monthlyBudget} per month`].filter(Boolean).join(', ')}${process.env['ANTHROPIC_API_KEY'] === undefined ? '; ANTHROPIC_API_KEY is not set, so agent turns will fail' : ''}\n`);
     if (options.stripe !== undefined) process.stderr.write(`statenet-server: agent use can be bought through Stripe; its webhook is ${server.origin}/billing/stripe\n`);
     process.stderr.write(`statenet-server: ${server.origin}\n`);
     if (server.networkOrigin !== undefined) process.stderr.write(`statenet-server: on the local network at ${server.networkOrigin}\n`);

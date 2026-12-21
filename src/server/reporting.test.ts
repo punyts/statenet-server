@@ -7,6 +7,7 @@ import { listenToLibraries, routeOf } from '@punyts/statenet/edge';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
+import { giveCredit } from '../testing/credit.js';
 
 const noBrowser: PreviewBrowser = {
     open: async () => ({ rendered: false }),
@@ -36,7 +37,6 @@ describe('routeOf', () => {
             routeOf('/signin/link/abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ'),
             routeOf('/edit/0b9c2f1e-6a1d-4c8e-9f00-1a2b3c4d5e6f/views/layers'),
             routeOf('/s/sharecode'),
-            routeOf('/beta/spring'),
             routeOf('/scim/v2/0b9c2f1e-6a1d-4c8e-9f00-1a2b3c4d5e6f/Users/someone'),
             routeOf('/agent/allow/token'),
             routeOf('/'),
@@ -44,7 +44,7 @@ describe('routeOf', () => {
         ];
 
         // Assert
-        expect(routes).toEqual(['/signin/link/:id', '/edit/:id/views/layers', '/s/:id', '/beta/:id', '/scim/v2/:id/Users/:id', '/agent/allow/:id', '/', '/assets/page.css']);
+        expect(routes).toEqual(['/signin/link/:id', '/edit/:id/views/layers', '/s/:id', '/scim/v2/:id/Users/:id', '/agent/allow/:id', '/', '/assets/page.css']);
     });
 });
 
@@ -90,6 +90,7 @@ describe('Reporting of Magnetic', () => {
         const made = await fetch(`${magnetic.origin}/new`, { method: 'POST', redirect: 'manual', headers: { Cookie: cookie, Origin: magnetic.origin, Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=Notes' });
         const appId = ((await made.json()) as { id: string }).id;
         const userId = (await magnetic.sessions.find(token))?.userId as string;
+        await giveCredit(magnetic.database, userId);
 
         // Act
         await fetch(`${magnetic.origin}/?q=query-value`, { headers: { Cookie: cookie } });

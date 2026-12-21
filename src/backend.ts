@@ -13,7 +13,6 @@ import {
     Admin,
     AdminList,
     AgentTokens,
-    Beta,
     Budgets,
     Chats,
     Connections,
@@ -135,7 +134,6 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
             const policies = new OrgPolicies(db, context.models, context.removeState);
             const domains = new OrgDomains(db, orgs, context.resolveTxt);
             const scimDirectory = new ScimDirectory(db, domains);
-            const { betaOrg } = context.budgets;
             return {
                 ...pgEdgeStores(db),
                 accounts: new Accounts(db),
@@ -145,7 +143,6 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
                 admins: new AdminList(db, context.admins),
                 admin: new Admin(db),
                 feedback: new Feedback(db),
-                ...(betaOrg !== undefined && context.secretKey !== undefined && { beta: new Beta(db, betaOrg, () => context.budgets.allowanceUsers, context.secretKey) }),
                 credits: new Credits(db),
                 packLicences: new PackLicences(db),
                 budgets: new Budgets(db, context.budgets),

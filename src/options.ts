@@ -36,8 +36,6 @@ export interface CliOptions {
     starter: 'showcase' | 'none';
     /** The agent's headless browser: ui_preview, ui_screenshot and ui_interact (docs/design/magnetic-agent-browser.md) */
     agentBrowser: boolean;
-    /** Seeds the beta's people on a development server, to sign in as each (src/testing/betaPersonas.ts) */
-    seed: 'beta' | 'beta-full' | undefined;
     runtimeDir: string | undefined;
     publicOrigin: string | undefined;
     /** The runtime frame's origin behind a proxy, such as https://run.app.example */
@@ -64,19 +62,13 @@ export interface CliOptions {
     models: string[] | undefined;
     /** Dollars per user per UTC day; undefined for no daily limit */
     dailyBudget: number | undefined;
-    /** Dollars per user ever (a one-time allowance); undefined for none */
-    userAllowance: number | undefined;
-    /** The slug of the beta org, whose first members get the allowance, as many as the beta's places setting (docs/design/magnetic-beta.md) */
-    betaOrg: string | undefined;
-    /** The beta org's agent budget per UTC month, given when the server makes the org */
-    betaBudget: number | undefined;
     /** The slug of the company's own org, made at start and joined by invite (docs/design/magnetic-orgs-and-invites.md) */
     internalOrg: string | undefined;
     /** The company org's agent budget per UTC month, given when the server makes the org */
     internalBudget: number | undefined;
     /** The verified emails of the people who reach the admin pages */
     admins: string[];
-    /** Stripe, for people to buy agent use after their allowance (environment only); undefined without both keys */
+    /** Stripe, for people to buy agent use for their own apps (environment only); undefined without both keys */
     stripe: { secretKey: string; webhookSecret: string } | undefined;
     /** Dollars for the whole server per UTC month */
     monthlyBudget: number;
@@ -150,8 +142,6 @@ Options:
   --tls-key <file>       Its private key, PEM (env EDGE_TLS_KEY)
   --dev-user <name>      A test user who signs in with a button, no provider; repeat for more
                          (env EDGE_DEV_USERS, comma-separated). Loopback hosts only
-  --seed <scenario>      Seeds the beta's people to sign in as, for development: beta (a few places
-                         left) or beta-full (env EDGE_SEED). Needs --beta-org. Loopback hosts only
   --starter <kind>       What a new workspace holds: showcase or none
                          (env EDGE_STARTER, default showcase)
   --agent-browser <on|off>  Whether the agent sees the app in a headless Chromium (ui_preview,
@@ -196,13 +186,6 @@ The agent (the API key comes from ANTHROPIC_API_KEY):
                          (web_fetch and web_search); an org's policy may turn them off
                          (env EDGE_AGENT_WEB, default off)
   --daily-budget <usd>   Dollars each user may spend per UTC day, or off (env EDGE_DAILY_BUDGET, default 1)
-  --user-allowance <usd> Dollars each user may spend ever, a one-time allowance such as a beta's
-                         (env EDGE_USER_ALLOWANCE, default none)
-  --beta-org <slug>      The beta org: people join it through the beta link on Admin, and only its first
-                         members get the allowance, as many as the places on Admin, Settings. Needs EDGE_SECRET_KEY
-                         (env EDGE_BETA_ORG, default none)
-  --beta-budget <usd>    The beta org's agent budget per UTC month, set when the server makes the org
-                         (env EDGE_BETA_BUDGET, default none)
   --internal-org <slug>  The company's own org, made at start with apps kept in the org; people join
                          it by invite, and EDGE_ADMIN_EMAILS are invited as its owners
                          (env EDGE_INTERNAL_ORG, default none)
@@ -212,9 +195,9 @@ The agent (the API key comes from ANTHROPIC_API_KEY):
 
 Admin pages, /admin: feedback, people and giving agent use (environment only):
   EDGE_ADMIN_EMAILS                Comma-separated; a person whose verified email is listed is an admin, and
-                                   each is invited as an owner of the beta and company orgs
+                                   each is invited as an owner of the company org
 
-Buying agent use after the allowance (environment only; both, or no buying):
+Buying agent use for one's own apps (environment only; both, or no buying):
   EDGE_STRIPE_SECRET_KEY           The Stripe secret key (sk_live_... or sk_test_...)
   EDGE_STRIPE_WEBHOOK_SECRET       The signing secret of the webhook <origin>/billing/stripe, which takes the
                                    events checkout.session.completed, checkout.session.async_payment_succeeded
@@ -347,10 +330,6 @@ const parseStarter = (text: string): 'showcase' | 'none' => {
     return text;
 };
 
-const parseSeed = (text: string): 'beta' | 'beta-full' => {
-    if (text !== 'beta' && text !== 'beta-full') throw new UsageError(`Invalid seed: ${text} (beta or beta-full)`);
-    return text;
-};
 
 /** Reads the command line and the environment. A flag wins over its environment variable */
 /** A comma-separated list of relay URLs, each ws:// or wss://; none for an empty one */
@@ -379,7 +358,6 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     let runtimePort = env['EDGE_RUNTIME_PORT'] !== undefined ? parsePort(env['EDGE_RUNTIME_PORT']) : undefined;
     let starter = env['EDGE_STARTER'] !== undefined ? parseStarter(env['EDGE_STARTER']) : 'showcase';
     let agentBrowser = env['EDGE_AGENT_BROWSER'] !== undefined ? parseSwitch('agent browser', env['EDGE_AGENT_BROWSER']) : true;
-    let seed = env['EDGE_SEED'] !== undefined && env['EDGE_SEED'] !== '' ? parseSeed(env['EDGE_SEED']) : undefined;
     let runtimeDir = env['EDGE_RUNTIME_DIR'];
     let publicOrigin = env['EDGE_PUBLIC_ORIGIN'] !== undefined ? parseOrigin(env['EDGE_PUBLIC_ORIGIN']) : undefined;
     let runtimeOrigin = env['EDGE_RUNTIME_ORIGIN'] !== undefined ? parseOrigin(env['EDGE_RUNTIME_ORIGIN']) : undefined;
@@ -398,9 +376,6 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     let effort = env['EDGE_EFFORT'] !== undefined ? parseEffort(env['EDGE_EFFORT']) : 'high';
     let agentWeb = env['EDGE_AGENT_WEB'] !== undefined && env['EDGE_AGENT_WEB'] !== '' ? parseAgentWeb(env['EDGE_AGENT_WEB']) : 'off';
     let dailyBudget = env['EDGE_DAILY_BUDGET'] !== undefined ? parseOptionalDollars('daily budget', env['EDGE_DAILY_BUDGET']) : 1;
-    let userAllowance = env['EDGE_USER_ALLOWANCE'] !== undefined && env['EDGE_USER_ALLOWANCE'] !== '' ? parseOptionalDollars('user allowance', env['EDGE_USER_ALLOWANCE']) : undefined;
-    let betaOrg = env['EDGE_BETA_ORG']?.trim() || undefined;
-    let betaBudget = env['EDGE_BETA_BUDGET'] !== undefined && env['EDGE_BETA_BUDGET'] !== '' ? parseDollars('beta budget', env['EDGE_BETA_BUDGET']) : undefined;
     let internalOrg = env['EDGE_INTERNAL_ORG']?.trim() || undefined;
     let internalBudget = env['EDGE_INTERNAL_BUDGET'] !== undefined && env['EDGE_INTERNAL_BUDGET'] !== '' ? parseDollars('internal budget', env['EDGE_INTERNAL_BUDGET']) : undefined;
     let monthlyBudget = env['EDGE_MONTHLY_BUDGET'] !== undefined ? parseDollars('monthly budget', env['EDGE_MONTHLY_BUDGET']) : 100;
@@ -486,9 +461,6 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
             case '--dev-user':
                 (flagUsers ??= []).push(parseDevUser(value()));
                 break;
-            case '--seed':
-                seed = parseSeed(value());
-                break;
             case '--starter':
                 starter = parseStarter(value());
                 break;
@@ -524,15 +496,6 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
                 break;
             case '--daily-budget':
                 dailyBudget = parseOptionalDollars('daily budget', value());
-                break;
-            case '--user-allowance':
-                userAllowance = parseOptionalDollars('user allowance', value());
-                break;
-            case '--beta-org':
-                betaOrg = value();
-                break;
-            case '--beta-budget':
-                betaBudget = parseDollars('beta budget', value());
                 break;
             case '--internal-org':
                 internalOrg = value();
@@ -592,12 +555,8 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     if (group !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(group)) throw new UsageError(`Invalid group: ${group} (letters, digits, '.', '_' and '-')`);
     if (command === 'aggregate' && meshPort === undefined) throw new UsageError('The aggregate needs --mesh-port');
     if (aggregateRole !== undefined && appRole === undefined) throw new UsageError('--aggregate-role takes the writing of state from the app role: give --app-role too');
-    if (betaOrg !== undefined && !/^[a-z0-9][a-z0-9-]{1,62}$/.test(betaOrg)) throw new UsageError(`Invalid beta org: ${betaOrg} (an org slug: lower-case letters, digits and dashes)`);
     if (internalOrg !== undefined && !/^[a-z0-9][a-z0-9-]{1,62}$/.test(internalOrg)) throw new UsageError(`Invalid internal org: ${internalOrg} (an org slug: lower-case letters, digits and dashes)`);
-    if (internalOrg !== undefined && internalOrg === betaOrg) throw new UsageError('The internal org and the beta org are two orgs: give them different slugs');
-    if (betaBudget !== undefined && betaOrg === undefined) throw new UsageError('--beta-budget is for --beta-org');
     if (internalBudget !== undefined && internalOrg === undefined) throw new UsageError('--internal-budget is for --internal-org');
-    if (seed !== undefined && betaOrg === undefined) throw new UsageError('Seeding the beta (--seed) needs --beta-org');
     if ((tlsCert === undefined) !== (tlsKey === undefined)) throw new UsageError('--tls-cert and --tls-key go together');
     if (tlsCert !== undefined && networkHost === undefined) throw new UsageError('--tls-cert and --tls-key are for --network-host');
     if (networkHost !== undefined) {
@@ -609,5 +568,5 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     const network = networkHost === undefined ? undefined : { host: networkHost, ...(tlsCert !== undefined && { tlsCert }), ...(tlsKey !== undefined && { tlsKey }) };
     const relay = { ...(region !== undefined && { region }), ...(group !== undefined && { group }), ...(meshUrl !== undefined && { endpoint: meshUrl }) };
     const statenet = meshPort === undefined ? undefined : { meshPort, ...(meshHost !== undefined && { meshHost }), ...(meshUrl !== undefined && { meshUrl }), ...(nodeId !== undefined && { nodeId }), ...(region !== undefined && { region }), ...(group !== undefined && { group }), ...(relays !== undefined && { relays }) };
-    return { command, databaseUrl, migrate, appRole, aggregateRole, embedding, modelCache, coldBytes, dataDir, product, host, network, port, runtimePort, devUsers: flagUsers ?? envUsers, starter, agentBrowser, seed, runtimeDir, publicOrigin, runtimeOrigin, linkedIn, secretKey, mail, mockProvider, mockAgent, model, models, effort, agentWeb, dailyBudget, userAllowance, betaOrg, betaBudget, internalOrg, internalBudget, admins, stripe, monthlyBudget, statenet, nodeId, out, relay, report, help };
+    return { command, databaseUrl, migrate, appRole, aggregateRole, embedding, modelCache, coldBytes, dataDir, product, host, network, port, runtimePort, devUsers: flagUsers ?? envUsers, starter, agentBrowser, runtimeDir, publicOrigin, runtimeOrigin, linkedIn, secretKey, mail, mockProvider, mockAgent, model, models, effort, agentWeb, dailyBudget, internalOrg, internalBudget, admins, stripe, monthlyBudget, statenet, nodeId, out, relay, report, help };
 }

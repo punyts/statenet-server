@@ -24,8 +24,7 @@
         "test": "vitest run",
         "test:browser": "vitest run -c vitest.browser.config.ts",
         "start": "node dist/cli.js --product ../magnetic",
-        "start:live": "node --env-file-if-exists=../.env dist/cli.js --product ../magnetic",
-        "start:beta": "node --env-file=../docker/beta.dev.env dist/cli.js --product ../magnetic"
+        "start:live": "node --env-file-if-exists=../.env dist/cli.js --product ../magnetic"
     },
     "keywords": [
         "punyts",

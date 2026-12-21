@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- **No beta; agent use is paid by the app's workspace.** The options `--seed`, `--user-allowance`, `--beta-org` and
+  `--beta-budget` (`EDGE_SEED`, `EDGE_USER_ALLOWANCE`, `EDGE_BETA_ORG`, `EDGE_BETA_BUDGET`), `src/testing/betaPersonas.ts`
+  and `start:beta` are removed; the only server org is the company's. `src/testing/credit.ts` (`giveCredit`) gives a
+  test person agent use. Breaking. Tests: `src/options.test.ts`, `src/server/enterprise.test.ts`,
+  `src/server/agentRoutes.test.ts`, `src/server/billing.test.ts`, `src/server/admin.test.ts`.
 - **The knowledge load and the embedding worker start after the seeds.** `pgEdgeBackend`'s search starts its
   embedding worker and the knowledge load in `start`, after the seed install, and the knowledge load runs under the
   database lock `knowledge`, so of two servers starting on an empty database one loads it. Two servers in 1.5 GB

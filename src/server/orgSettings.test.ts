@@ -223,7 +223,7 @@ describe('The org settings pages', () => {
         const home = homeOfPage(await (await page('/', bob)).text()).apps;
         const opened = await open(appId, true);
         const after = await share(appId);
-        const personal = await open(ownId, true);
+        const ownOpen = await open(ownId, true);
 
         // Assert
         expect(home.find((card) => card.id === appId)).toMatchObject({ name: 'team-board', own: true, note: expect.stringMatching(/^Acme & Co · /) });
@@ -231,7 +231,7 @@ describe('The org settings pages', () => {
         expect(opened.status).toBe(200);
         expect(after.org).toEqual({ open: true });
         expect((await share(ownId)).org).toBeNull();
-        expect(personal.status).toBe(400);
+        expect(ownOpen.status).toBe(400);
     });
 
     it("should show a builder the org without its admin parts, and refuse an admin's change with the reason", async () => {
@@ -320,7 +320,7 @@ describe('The org settings pages', () => {
         const ownerPage = dataOf(ownerHtml);
         const adminHtml = await (await page(`/settings/orgs/${orgId}`, bob)).text();
         const adminPage = dataOf(adminHtml);
-        const byAdmin = await post(`/settings/orgs/${orgId}`, bob, { do: 'policy', externalLinks: 'true', personalWorkspaces: 'true', agentModels: 'claude-haiku-5-5', retentionDays: '90', monthlyBudget: '' });
+        const byAdmin = await post(`/settings/orgs/${orgId}`, bob, { do: 'policy', externalLinks: 'true', agentModels: 'claude-haiku-5-5', retentionDays: '90', monthlyBudget: '' });
         const domain = await post(`/settings/orgs/${orgId}`, alice, { do: 'addDomain', domain: 'acme.test' });
         const domainByAdmin = await post(`/settings/orgs/${orgId}`, bob, { do: 'addDomain', domain: 'other.test' });
         const notThere = await post(`/settings/orgs/${orgId}`, alice, { do: 'verifyDomain', domain: 'acme.test' });
@@ -340,7 +340,7 @@ describe('The org settings pages', () => {
         expect(listOf(ownerPage, '$.data.models')).toContainEqual({ id: 'claude-haiku-5-5', name: 'claude-haiku-5-5' });
         expect(byAdmin.status).toBe(200);
         expect(await nextOf(byAdmin)).toBe(`/settings/orgs/${orgId}?done=policies`);
-        expect(await magnetic.policies.get(orgId)).toEqual({ personalWorkspaces: true, externalLinks: true, autoJoin: false, requireSso: true, grantsInOrg: false, connections: false, agentWeb: false, deviceTokens: true, agentModels: ['claude-haiku-5-5'], retentionDays: 90 });
+        expect(await magnetic.policies.get(orgId)).toEqual({ externalLinks: true, autoJoin: false, requireSso: true, grantsInOrg: false, connections: false, agentWeb: false, deviceTokens: true, agentModels: ['claude-haiku-5-5'], retentionDays: 90 });
         expect(domain.status).toBe(200);
         expect(domainByAdmin.status).toBe(403);
         expect(notThere.status).toBe(409);
@@ -357,13 +357,13 @@ describe('The org settings pages', () => {
         const tooMany = Array.from({ length: 51 }, (_, index) => `site${String.fromCharCode(97 + (index % 26))}${index}.example.com`).join('\n');
 
         // Act
-        const saved = await post(`/settings/orgs/${orgId}`, alice, { do: 'policy', personalWorkspaces: 'true', connections: 'true', agentWeb: 'true', agentWebDomains: 'Docs.Example.com\nwiki.example.org, docs.example.com', retentionDays: '', monthlyBudget: '' });
+        const saved = await post(`/settings/orgs/${orgId}`, alice, { do: 'policy', connections: 'true', agentWeb: 'true', agentWebDomains: 'Docs.Example.com\nwiki.example.org, docs.example.com', retentionDays: '', monthlyBudget: '' });
         const shown = await dataAt(`/settings/orgs/${orgId}`, alice);
         const afterSave = await magnetic.policies.get(orgId);
-        const badHost = await post(`/settings/orgs/${orgId}`, alice, { do: 'policy', personalWorkspaces: 'true', agentWeb: 'true', agentWebDomains: 'https://example.com/path', retentionDays: '', monthlyBudget: '' });
-        const ipHost = await post(`/settings/orgs/${orgId}`, alice, { do: 'policy', personalWorkspaces: 'true', agentWeb: 'true', agentWebDomains: '10.0.0.1', retentionDays: '', monthlyBudget: '' });
-        const overCap = await post(`/settings/orgs/${orgId}`, alice, { do: 'policy', personalWorkspaces: 'true', agentWeb: 'true', agentWebDomains: tooMany, retentionDays: '', monthlyBudget: '' });
-        const off = await post(`/settings/orgs/${orgId}`, alice, { do: 'policy', personalWorkspaces: 'true', connections: 'true', agentWeb: 'false', agentWebDomains: '', retentionDays: '', monthlyBudget: '' });
+        const badHost = await post(`/settings/orgs/${orgId}`, alice, { do: 'policy', agentWeb: 'true', agentWebDomains: 'https://example.com/path', retentionDays: '', monthlyBudget: '' });
+        const ipHost = await post(`/settings/orgs/${orgId}`, alice, { do: 'policy', agentWeb: 'true', agentWebDomains: '10.0.0.1', retentionDays: '', monthlyBudget: '' });
+        const overCap = await post(`/settings/orgs/${orgId}`, alice, { do: 'policy', agentWeb: 'true', agentWebDomains: tooMany, retentionDays: '', monthlyBudget: '' });
+        const off = await post(`/settings/orgs/${orgId}`, alice, { do: 'policy', connections: 'true', agentWeb: 'false', agentWebDomains: '', retentionDays: '', monthlyBudget: '' });
         const afterOff = await magnetic.policies.get(orgId);
 
         // Assert
@@ -391,7 +391,7 @@ describe('The org settings pages', () => {
             );
 
         // Act
-        const idn = await post(`/settings/orgs/${orgId}`, alice, { do: 'policy', personalWorkspaces: 'true', connections: 'true', agentWeb: 'true', agentWebDomains: 'пример.рф\nxn--80ak6aa92e.xn--p1ai', retentionDays: '', monthlyBudget: '' });
+        const idn = await post(`/settings/orgs/${orgId}`, alice, { do: 'policy', connections: 'true', agentWeb: 'true', agentWebDomains: 'пример.рф\nxn--80ak6aa92e.xn--p1ai', retentionDays: '', monthlyBudget: '' });
         const afterIdn = await magnetic.policies.get(orgId);
         await write(['docs.example.com', 'Bad Entry!']);
         const partly = await magnetic.policies.get(orgId);

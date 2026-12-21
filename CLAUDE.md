@@ -7,21 +7,19 @@ serves a product, the folder `--product` names (`seed/`, the system seed, and `s
 are statenet-pg's (`../statenet-pg/src/edge/`); StateUI's workspace tables, embeddings and search are stateui-pg's
 (`../stateui-pg/src/`). This package composes them (`src/backend.ts`) and runs them (`src/cli.ts`). Design docs:
 `../docs/design/statenet-server.md`, `statenet-seed.md` (stage 5), `magnetic-v1.md`, `magnetic-postgres.md`,
-`magnetic-hosting.md`, `magnetic-m8.md`, `magnetic-beta.md`.
+`magnetic-hosting.md`, `magnetic-m8.md`, `agent-use.md`.
 
 ## Run it locally (from the workspace root)
 1. `npm run db`: Postgres in Docker on `127.0.0.1:5433` (start Docker Desktop first).
 2. `npm run edge:build` after changing the edge or a library it uses: the server runs from `dist/`.
 3. Then one of:
-   - `npm run edge:beta`: the beta as the host runs it (`docker/beta.dev.env`), seeded with people to sign in as.
-   - `npm run edge:beta-full`: the same with all places taken.
-   - `npm run edge`: no beta; dev users alice and bob. `npm run edge:dev` builds the UI libraries first.
+   - `npm run edge`: dev users alice and bob. `npm run edge:dev` builds the UI libraries first.
    - `npm run edge:live`: the real Claude API, with `ANTHROPIC_API_KEY` from the workspace `.env`. Costs money.
 4. Open `http://127.0.0.1:4300/`, never `localhost`: the sign-in cookie and redirects are on the origin it listens on.
 
 All of these use `--migrate`, `--mock-provider` and, except `live`, `--mock-agent`. `npm run db:reset` deletes the
-local database volume. The seeded beta's people are `src/testing/betaPersonas.ts`; the seed runs on every start and
-only adds what is missing.
+local database volume. No one has agent use for their own apps until they buy it or an admin gives it
+(`docs/design/agent-use.md`).
 
 ## Tests
 - `npm test`: unit and route tests over HTTP (`src/**/*.test.ts`, `maxWorkers: 4`). Database tests use
@@ -53,6 +51,6 @@ only adds what is missing.
   and the database is reset.
 - Generate UUIDs in code (`randomUUID()`), not in SQL. Logging goes through the reporter; never log secrets, prompts
   or provider response bodies.
-- The logo is statenet's `src/edge/http/logo.ts`; its art is magnetic's `brand/`. The service's name, the beta's places, the
-  amounts to buy, the server orgs' names and the privacy contact are settings: the system owner's dataset `settings`,
+- The logo is statenet's `src/edge/http/logo.ts`; its art is magnetic's `brand/`. The service's name, the
+  amounts to buy, the company org's name and the privacy contact are settings: the system owner's dataset `settings`,
   edited on Admin, Settings (statenet's `src/edge/settings/Settings.ts`).

@@ -192,8 +192,8 @@ describe('An agent signed in as a person', () => {
         expect(refreshed.status).toBe(400);
     });
 
-    it('should work in the org where the person builds, list their workspaces, and refuse a member and a role taken away', async () => {
-        // Arrange: carol's org keeps apps in the org; dave builds in it, erin is a member
+    it('should work in their own workspace and in the org where they build, list both, and refuse an org to a member and a role taken away', async () => {
+        // Arrange: dave builds in carol's org, erin is a member
         const carol = await signIn('carol');
         const carolId = (await magnetic.sessions.find(carol.split('=')[1]))?.userId as string;
         const dave = await signIn('dave');
@@ -201,7 +201,6 @@ describe('An agent signed in as a person', () => {
         const erin = await signIn('erin');
         const erinId = (await magnetic.sessions.find(erin.split('=')[1]))?.userId as string;
         const org = await magnetic.orgs.create(carolId, { name: 'Agent Co', slug: 'agent-co' });
-        await magnetic.policies.set(carolId, org.id, { personalWorkspaces: false });
         await magnetic.database.query("INSERT INTO org_member (org_id, user_id, role) VALUES ($1, $2, 'builder'), ($1, $3, 'member')", [org.id, daveId, erinId]);
         const made = await fetch(`${magnetic.origin}/orgs/${org.id}/apps`, { method: 'POST', headers: { Cookie: carol, Origin: magnetic.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Shared board' }) });
         const orgAppId = ((await made.json()) as { id: string }).id;
@@ -211,7 +210,7 @@ describe('An agent signed in as a person', () => {
         // Act
         const tools = (await (await fetch(`${magnetic.origin}/agent/tools`, { headers: { Authorization: `Bearer ${daveAgent.access_token}` } })).json()) as { tools: Array<{ name: string }> };
         const places = await call(daveAgent, 'ui_workspace', {});
-        const listed = await call(daveAgent, 'ui_list', { kind: 'apps' });
+const listed = await call(daveAgent, 'ui_list', { kind: 'apps' }, org.workspaceId);
         const chosen = await call(daveAgent, 'ui_workspace', { workspace: 'agent-co' });
         const own = await call(daveAgent, 'ui_workspace', { workspace: 'own' });
         const erinTools = await fetch(`${magnetic.origin}/agent/tools`, { headers: { Authorization: `Bearer ${erinAgent.access_token}` } });
@@ -222,15 +221,15 @@ describe('An agent signed in as a person', () => {
 
         // Assert
         expect(tools.tools.map((tool) => tool.name)).toContain('ui_workspace');
-        expect(places.outcome.body['current']).toMatchObject({ id: org.workspaceId, kind: 'org', slug: 'agent-co', role: 'builder' });
-        expect(places.outcome.body['workspaces']).toHaveLength(1);
+        expect(places.outcome.body['current']).toMatchObject({ id: daveId, kind: 'own' });
+        expect(places.outcome.body['workspaces']).toEqual([{ id: daveId, kind: 'own', name: 'Your own workspace' }, { id: org.workspaceId, kind: 'org', name: 'Agent Co', slug: 'agent-co', role: 'builder' }]);
         expect(listed.outcome.isError).toBe(false);
         expect(listed.outcome.body['count']).toBe(1);
         expect(orgAppId).toMatch(/^[0-9a-f-]{36}$/);
         expect(chosen.outcome.body['workspace']).toMatchObject({ id: org.workspaceId });
-        expect(own.outcome.isError).toBe(true);
-        expect(erinTools.status).toBe(403);
-        expect(erinPlaces.outcome.body['workspaces']).toEqual([]);
+        expect(own.outcome.body['workspace']).toMatchObject({ id: daveId, kind: 'own' });
+        expect(erinTools.status).toBe(200);
+        expect(erinPlaces.outcome.body['workspaces']).toEqual([{ id: erinId, kind: 'own', name: 'Your own workspace' }]);
         expect(erinListed.status).toBe(403);
         expect(demoted.status).toBe(403);
     });

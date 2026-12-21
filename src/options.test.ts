@@ -96,37 +96,28 @@ describe('parseOptions', () => {
         expect(options).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'medium', dailyBudget: 0.5, monthlyBudget: 20 });
     });
 
-    it('should take a one-time allowance per user and turn the daily budget off', () => {
-        expect(parseOptions([], {})).toMatchObject({ userAllowance: undefined });
-        expect(parseOptions([], { EDGE_USER_ALLOWANCE: '5', EDGE_DAILY_BUDGET: 'off' })).toMatchObject({ userAllowance: 5, dailyBudget: undefined });
+    it('should turn the daily budget off and take the admins', () => {
+        expect(parseOptions([], { EDGE_DAILY_BUDGET: 'off' })).toMatchObject({ dailyBudget: undefined });
         expect(parseOptions([], {}).admins).toEqual([]);
         expect(parseOptions([], { EDGE_ADMIN_EMAILS: ' Ops@Example.com, b@example.com ' }).admins).toEqual(['ops@example.com', 'b@example.com']);
         expect(() => parseOptions([], { EDGE_ADMIN_EMAILS: 'ops' })).toThrow('Invalid admin email');
-        expect(parseOptions([], {}).betaOrg).toBeUndefined();
-        expect(parseOptions([], { EDGE_BETA_ORG: 'beta', EDGE_SECRET_KEY: 'a-secret-key-of-enough-length' }).betaOrg).toBe('beta');
-        expect(parseOptions(['--beta-org', 'trial'], { EDGE_SECRET_KEY: 'a-secret-key-of-enough-length' }).betaOrg).toBe('trial');
-        expect(parseOptions([], { EDGE_BETA_ORG: 'beta' }).betaOrg).toBe('beta');
-        expect(() => parseOptions([], { EDGE_BETA_ORG: 'Beta Org', EDGE_SECRET_KEY: 'a-secret-key-of-enough-length' })).toThrow('Invalid beta org');
-        expect(parseOptions(['--user-allowance', '2', '--daily-budget', 'off'], {})).toMatchObject({ userAllowance: 2, dailyBudget: undefined });
+        expect(parseOptions(['--daily-budget', 'off'], {})).toMatchObject({ dailyBudget: undefined });
     });
 
-    it('should read the company org and the budgets of both orgs, and refuse a budget without its org or one slug for both', () => {
+    it('should read the company org and its budget, and refuse a budget without the org', () => {
         // Arrange
         const key = { EDGE_SECRET_KEY: 'a-secret-key-of-enough-length' };
 
         // Act
-        const fromEnv = parseOptions([], { ...key, EDGE_BETA_ORG: 'beta', EDGE_BETA_BUDGET: '500', EDGE_INTERNAL_ORG: 'geekshake', EDGE_INTERNAL_BUDGET: '50' });
-        const fromFlags = parseOptions(['--internal-org', 'acme', '--internal-budget', '20', '--beta-org', 'trial', '--beta-budget', '100'], key);
+        const fromEnv = parseOptions([], { ...key, EDGE_INTERNAL_ORG: 'geekshake', EDGE_INTERNAL_BUDGET: '50' });
+        const fromFlags = parseOptions(['--internal-org', 'acme', '--internal-budget', '20'], key);
 
         // Assert
-        expect(fromEnv).toMatchObject({ betaOrg: 'beta', betaBudget: 500, internalOrg: 'geekshake', internalBudget: 50 });
-        expect(fromFlags).toMatchObject({ betaOrg: 'trial', betaBudget: 100, internalOrg: 'acme', internalBudget: 20 });
-        expect(parseOptions([], {})).toMatchObject({ betaBudget: undefined, internalOrg: undefined, internalBudget: undefined });
-        expect(() => parseOptions(['--beta-budget', '5'], {})).toThrow('--beta-budget is for --beta-org');
+        expect(fromEnv).toMatchObject({ internalOrg: 'geekshake', internalBudget: 50 });
+        expect(fromFlags).toMatchObject({ internalOrg: 'acme', internalBudget: 20 });
+        expect(parseOptions([], {})).toMatchObject({ internalOrg: undefined, internalBudget: undefined });
         expect(() => parseOptions(['--internal-budget', '5'], {})).toThrow('--internal-budget is for --internal-org');
         expect(() => parseOptions(['--internal-org', 'Ai Minion'], {})).toThrow('Invalid internal org');
-        expect(() => parseOptions(['--internal-org', 'beta', '--beta-org', 'beta'], key)).toThrow('two orgs');
-        expect(() => parseOptions(['--user-allowance', 'lots'], {})).toThrow('Invalid user allowance');
     });
 
     it('should turn the agent\'s browser on by default, and off by flag or environment', () => {
