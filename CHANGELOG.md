@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **The knowledge load and the embedding worker start after the seeds.** `pgEdgeBackend`'s search starts its
+  embedding worker and the knowledge load in `start`, after the seed install, and the knowledge load runs under the
+  database lock `knowledge`, so of two servers starting on an empty database one loads it. Two servers in 1.5 GB
+  containers on an empty database peaked at 1.13 GB and 474 MB. Test: `src/server/search.test.ts`.
 - **Route tests for the Components view's scope and the universal org.** A component is made for the view's app by
   default and for the owner with `scope: 'owner'`; the read gives the owner kind, the app and the universal list; the
   start installs the universal org. Tests: `src/server/viewRoutes.test.ts`, `src/server/startEdge.test.ts`,

@@ -120,6 +120,8 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
     const coldBytes = options.coldBytesDir === undefined ? undefined : createFileByteStore(options.coldBytesDir);
     const embed = embedder !== undefined;
     let embeddings: PgEdgeBackend['embeddings'];
+    /** One holder at a time per key across the servers of the database: the edge's and the knowledge load's */
+    const exclusive = databaseExclusive(db);
     return {
         get embeddings() {
             return embeddings;
@@ -164,7 +166,7 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
                 signInRules: new SignInRules(db, domains, policies, scimDirectory)
             };
         },
-        exclusive: databaseExclusive(db),
+        exclusive,
         owners: new PgOwnerStore(db),
         node: {
             authorityKeys: (box) => new PgAuthorityKeys(db, box),
@@ -184,10 +186,13 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
                 /** The records of an app's data binding by meaning: logic's `similar` call and the agent's `data_similar` */
                 const similarity = new RecordSimilarity(index, owners);
                 embeddings = { index, similarity };
-                index.start(options.embedEveryMs);
-                /** The product's knowledge and the guide, loaded in the background; a search waits for it */
-                const knowledge = options.knowledge === undefined ? undefined : new KnowledgeIndex(db, embedder, { chunks: [...options.knowledge.chunks, ...guideKnowledge()], vectors: options.knowledge.vectors });
-                knowledge?.ensure().catch((error: unknown) => options.report?.('Knowledge not loaded', { reason: error instanceof Error ? error.message : String(error) }));
+                /** The product's knowledge and the guide, loaded in the background from `start`; a search waits for it */
+                const knowledge = options.knowledge === undefined ? undefined : new KnowledgeIndex(
+                              db,
+                              embedder,
+                              { chunks: [...options.knowledge.chunks, ...guideKnowledge()], vectors: options.knowledge.vectors },
+                              { exclusive: (work) => exclusive('knowledge', work) }
+                          );
                 return {
                     apps: (userId, query) => search.apps(userId, query),
                     tools: (userId, workspaceId, parts) => [
@@ -197,6 +202,10 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
                     ],
                     procedures: (workspaceId, parts) => ({ [SIMILAR_PROCEDURE]: similarProcedure(similarity, workspaceId, parts) }),
                     catalogMeanings: new CatalogEmbeddings(db, embedder),
+                    start: () => {
+                        index.start(options.embedEveryMs);
+                        knowledge?.ensure().catch((error: unknown) => options.report?.('Knowledge not loaded', { reason: error instanceof Error ? error.message : String(error) }));
+                    },
                     stop: () => index.stop()
                 };
             }
