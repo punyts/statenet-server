@@ -56,8 +56,8 @@ describe('Reporting of Magnetic', () => {
 
     beforeAll(async () => {
         // The host's listener, as the CLI adds it, and the test's own for every category
-        listenToLibraries('magnetic', ['statenet.edge.*', 'statenet-pg.*', 'statenet.namespaces'], (line) => lines.push(line));
-        addListener((_timestamp, category, message, details) => reported.push({ category, message, details: details as Record<string, unknown> }), ['statenet.edge.*', 'statenet-pg.*', 'statenet.namespaces']);
+        listenToLibraries('magnetic', ['statenet.edge.*', 'statenet-pg.*', 'statenet.namespaces', 'statenet.budget'], (line) => lines.push(line));
+        addListener((_timestamp, category, message, details) => reported.push({ category, message, details: details as Record<string, unknown> }), ['statenet.edge.*', 'statenet-pg.*', 'statenet.namespaces', 'statenet.budget']);
         test = await edgeTestDatabase();
         magnetic = await startPgEdge({
             systemSeed: TEST_SYSTEM_SEED,
@@ -90,7 +90,7 @@ describe('Reporting of Magnetic', () => {
         const made = await fetch(`${magnetic.origin}/new`, { method: 'POST', redirect: 'manual', headers: { Cookie: cookie, Origin: magnetic.origin, Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=Notes' });
         const appId = ((await made.json()) as { id: string }).id;
         const userId = (await magnetic.sessions.find(token))?.userId as string;
-        await giveCredit(magnetic.database, userId);
+        await giveCredit(magnetic, userId);
 
         // Act
         await fetch(`${magnetic.origin}/?q=query-value`, { headers: { Cookie: cookie } });
@@ -105,7 +105,7 @@ describe('Reporting of Magnetic', () => {
         expect(of('statenet.edge.signin')).toContainEqual({ category: 'statenet.edge.signin', message: 'Sign-in', details: { provider: 'dev', outcome: 'signed-in' } });
         expect(of('statenet.edge.http').map((each) => each.details)).toContainEqual({ method: 'POST', route: `/edit/:id/turns`, status: 202, ms: expect.any(Number) });
         expect(of('statenet.edge.http').map((each) => each.details)).toContainEqual({ method: 'GET', route: '/', status: 200, ms: expect.any(Number) });
-        expect(of('statenet-pg.budget', 'Budget checked').map((each) => each.details)).toContainEqual({ userId, decision: 'allowed' });
+        expect(of('statenet.budget', 'Budget checked').map((each) => each.details)).toContainEqual({ userId, decision: 'allowed' });
         expect(of('statenet.edge.agent', 'Turn started')[0]?.details).toEqual({ appId, model: 'claude-haiku-5-5' });
         const ended = of('statenet.edge.agent', 'Turn ended')[0]?.details;
         expect(ended).toMatchObject({ appId, model: 'claude-haiku-5-5', outcome: 'finished', ms: expect.any(Number) });

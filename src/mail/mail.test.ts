@@ -2,10 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { inviteMessage, memoryMailer, signInMessage } from '@punyts/statenet/edge';
+import { collection, inviteMessage, memoryMailer, signInMessage } from '@punyts/statenet/edge';
 import type { InviteMail, Mailer } from '@punyts/statenet/edge';
-import { startPgEdge } from '../backend.js';
-import type { RunningPgEdge } from '../backend.js';
+import { editAccount, startTestEdge } from '../testing/edge.js';
+import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const silent = { info: () => undefined };
@@ -56,7 +56,7 @@ describe('Invite emails', () => {
 
 describe('Invites emailed by the server', () => {
     let test: TestDatabase;
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
     let alice: string;
     let aliceId: string;
     const mailer = memoryMailer();
@@ -75,7 +75,7 @@ describe('Invites emailed by the server', () => {
 
     beforeAll(async () => {
         test = await edgeTestDatabase();
-        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice'], starter: 'none', browser: noBrowser, mailer: switchable });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice'], starter: 'none', browser: noBrowser, mailer: switchable });
         const signedIn = await fetch(`${magnetic.origin}/signin/dev`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'user=alice', redirect: 'manual' });
         alice = (signedIn.headers.get('set-cookie') ?? '').split(';')[0] as string;
         aliceId = (await magnetic.sessions.find(alice.split('=')[1] as string))?.userId as string;
@@ -107,7 +107,7 @@ describe('Invites emailed by the server', () => {
 
     it('should mail a sign-in link only to an account with the address verified, say the same either way, and mail at most three in ten minutes', async () => {
         // Arrange
-        await magnetic.database.query("UPDATE app_user SET email = 'alice@example.com', email_verified = true WHERE id = $1", [aliceId]);
+        await editAccount(magnetic, aliceId, { email: 'alice@example.com', emailVerified: true });
         const ask = (email: string): Promise<Response> => fetch(`${magnetic.origin}/signin/sso?email=${encodeURIComponent(email)}`, { redirect: 'manual' });
 
         // Act
@@ -153,7 +153,7 @@ describe("The server's own orgs", () => {
         // Arrange
         const mailer = memoryMailer();
         const serverOrgs = [{ slug: 'acme', pages: true as const, monthlyBudget: 50 }];
-        const start = (): Promise<RunningPgEdge> => startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, starter: 'none', browser: noBrowser, mailer, admins: ['owner@example.com'], serverOrgs });
+        const start = (): Promise<TestEdge> => startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, starter: 'none', browser: noBrowser, mailer, admins: ['owner@example.com'], serverOrgs });
 
         // Act: two starts, as after a deploy
         const first = await start();
@@ -161,6 +161,7 @@ describe("The server's own orgs", () => {
         const second = await start();
         const acme = await second.orgs.bySlug('acme');
         const acmePolicy = await second.policies.get(acme?.id as string);
+        const invites = Object.values(collection(await second.records.read(acme?.id as string), 'invites'));
         await second.stop();
 
         // Assert
@@ -170,6 +171,6 @@ describe("The server's own orgs", () => {
             ['owner@example.com', 'acme', 'Magnetic', 'owner']
         ]);
         expect(mailer.sent[0]?.link).toMatch(/\/invites\/[A-Za-z0-9_-]{43}$/);
-        expect((await test.db.query('SELECT created_by FROM org_invite')).rows).toEqual([{ created_by: null }]);
+        expect(invites.map((invite) => invite['createdBy'] ?? null)).toEqual([null]);
     });
 });

@@ -13,8 +13,8 @@ import { SIDE } from '@punyts/statenet/edge';
 import { STATENET } from '@punyts/statenet/edge';
 import { THEME } from '@punyts/statenet/edge';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { startPgEdge } from '../backend.js';
-import type { RunningPgEdge } from '../backend.js';
+import { editAccount, startTestEdge } from '../testing/edge.js';
+import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 /** No headless browser: these tests never preview */
@@ -51,7 +51,7 @@ describe("A page's contract", () => {
 
 describe("Magnetic's own pages, edited", () => {
     let test: TestDatabase;
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
     let admin: string;
     let bob: string;
 
@@ -79,10 +79,10 @@ describe("Magnetic's own pages, edited", () => {
 
     beforeAll(async () => {
         test = await edgeTestDatabase();
-        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, admins: ['ops@example.com'] });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, admins: ['ops@example.com'] });
         const alice = await signIn('alice');
         admin = alice.cookie;
-        await magnetic.database.query("UPDATE app_user SET email = 'ops@example.com', email_verified = true WHERE id = $1", [alice.id]);
+        await editAccount(magnetic, alice.id, { email: 'ops@example.com', emailVerified: true });
         bob = (await signIn('bob')).cookie;
     }, 60_000);
 

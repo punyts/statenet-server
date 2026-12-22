@@ -149,7 +149,8 @@ describe("Buying agent use for one's own apps", () => {
         // Assert: $10 added once; her own use is not held to the daily limit
         expect((await magnetic.budgets.spent(alice.id)).credit).toBe(10);
         await magnetic.budgets.charge(alice.id, 0.5, { workspaceId: alice.id });
-        await magnetic.budgets.charge(alice.id, 1, { workspaceId: '00000000-0000-4000-8000-0000000000b1' });
+        const org = await magnetic.orgs.create(alice.id, { name: 'Billing Org', slug: 'billing-org' });
+        await magnetic.budgets.charge(alice.id, 1, { workspaceId: org.workspaceId });
         expect(await magnetic.budgets.check(alice.id, alice.id)).toBeUndefined();
         const data = await page('?paid=cs_test_1');
         expect(data['$.data.billing']).toMatchObject({ notice: '$10.00 of agent use is added. Thank you.', left: '$9.50', pending: '' });

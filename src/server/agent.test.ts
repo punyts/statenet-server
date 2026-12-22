@@ -5,10 +5,9 @@ import { join } from 'node:path';
 import { NodeClient } from '@punyts/stateui-mcp';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
-import { AgentTokens } from '@punyts/statenet-pg/edge';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { startPgEdge } from '../backend.js';
-import type { RunningPgEdge } from '../backend.js';
+import { setMember, startTestEdge } from '../testing/edge.js';
+import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 /** No headless browser: these tests never preview */
@@ -38,11 +37,11 @@ interface Tokens {
 
 describe('An agent signed in as a person', () => {
     let test: TestDatabase;
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
 
     beforeAll(async () => {
         test = await edgeTestDatabase();
-        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob', 'carol', 'dave', 'erin'], starter: 'none', browser: noBrowser, secretKey: 'agent-test-secret-key-of-enough-length' });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob', 'carol', 'dave', 'erin'], starter: 'none', browser: noBrowser, secretKey: 'agent-test-secret-key-of-enough-length' });
     }, 60_000);
 
     afterAll(async () => {
@@ -146,7 +145,7 @@ describe('An agent signed in as a person', () => {
         const made = await fetch(`${magnetic.origin}/new`, { method: 'POST', redirect: 'manual', headers: { Cookie: cookie, Origin: magnetic.origin, Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=Ledger' });
         const appId = ((await made.json()) as { id: string }).id;
         const tokens = await agentFor(cookie);
-        const agentId = (await new AgentTokens(test.db).find(tokens.access_token))?.agentId;
+        const agentId = (await magnetic.stores.agentTokens.find(tokens.access_token))?.agentId;
         /** Who made the newest change of the app's part, once the aggregate saved it as `until` asks */
         const writer = async (until: (actor: string | null | undefined) => boolean): Promise<string | null | undefined> => {
             let actor: string | null | undefined;
@@ -201,7 +200,8 @@ describe('An agent signed in as a person', () => {
         const erin = await signIn('erin');
         const erinId = (await magnetic.sessions.find(erin.split('=')[1]))?.userId as string;
         const org = await magnetic.orgs.create(carolId, { name: 'Agent Co', slug: 'agent-co' });
-        await magnetic.database.query("INSERT INTO org_member (org_id, user_id, role) VALUES ($1, $2, 'builder'), ($1, $3, 'member')", [org.id, daveId, erinId]);
+        await setMember(magnetic, org.id, daveId, 'builder');
+        await setMember(magnetic, org.id, erinId, 'member');
         const made = await fetch(`${magnetic.origin}/orgs/${org.id}/apps`, { method: 'POST', headers: { Cookie: carol, Origin: magnetic.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Shared board' }) });
         const orgAppId = ((await made.json()) as { id: string }).id;
         const daveAgent = await agentFor(dave);
@@ -216,7 +216,7 @@ const listed = await call(daveAgent, 'ui_list', { kind: 'apps' }, org.workspaceI
         const erinTools = await fetch(`${magnetic.origin}/agent/tools`, { headers: { Authorization: `Bearer ${erinAgent.access_token}` } });
         const erinPlaces = await call(erinAgent, 'ui_workspace', {});
         const erinListed = await call(erinAgent, 'ui_list', { kind: 'apps' }, org.workspaceId);
-        await magnetic.database.query("UPDATE org_member SET role = 'member' WHERE org_id = $1 AND user_id = $2", [org.id, daveId]);
+        await setMember(magnetic, org.id, daveId, 'member');
         const demoted = await call(daveAgent, 'ui_list', { kind: 'apps' }, org.workspaceId);
 
         // Assert

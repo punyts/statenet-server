@@ -6,7 +6,6 @@ import type { UiPart } from '@punyts/statenet/stateui';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { AgentTokens } from '@punyts/statenet-pg/edge';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
@@ -128,7 +127,7 @@ describe('write tokens at a Magnetic node', () => {
         // Arrange
         const notes = await runningApp('actors');
         const agentToken = await agentTokenFor(alice.cookie);
-        const agentId = (await new AgentTokens(test.db).find(agentToken))?.agentId;
+        const agentId = (await magnetic.stores.agentTokens.find(agentToken))?.agentId;
         const person = await deviceOf(alice.cookie, alice.owner);
         const agent = await deviceWith({ Authorization: `Bearer ${agentToken}` }, alice.owner);
 

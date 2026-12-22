@@ -2,8 +2,8 @@ import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { startPgEdge } from '../backend.js';
-import type { RunningPgEdge } from '../backend.js';
+import { editAccount, startTestEdge } from '../testing/edge.js';
+import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 /** No headless browser: these tests never preview */
@@ -44,7 +44,7 @@ interface Branches {
 /** The editor's Mounts sheet over HTTP (docs/design/instance-layers-and-history.md, "Mounts") */
 describe('Mounts over HTTP', () => {
     let database: TestDatabase;
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
     let alice: string;
     let bob: string;
     let bobId: string;
@@ -68,10 +68,10 @@ describe('Mounts over HTTP', () => {
 
     beforeAll(async () => {
         database = await edgeTestDatabase();
-        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, secretKey: 'a test secret key of some length' });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, secretKey: 'a test secret key of some length' });
         [alice, bob] = [await signIn('alice'), await signIn('bob')];
         bobId = (await magnetic.sessions.find(bob.split('=')[1] as string))?.userId as string;
-        await magnetic.database.query("UPDATE app_user SET email = 'bob@acme.test', email_verified = true WHERE id = $1", [bobId]);
+        await editAccount(magnetic, bobId, { email: 'bob@acme.test', emailVerified: true });
         orgId = ((await (await send('/orgs', alice, 'POST', { name: 'Acme', slug: 'acme-mounts' })).json()) as { id: string }).id;
         const invite = (await (await send(`/orgs/${orgId}/invites`, alice, 'POST', { email: 'bob@acme.test', role: 'member' })).json()) as { link: string };
         expect((await send(`/invites/${invite.link.split('/invites/')[1]}/accept`, bob, 'POST')).status).toBe(200);

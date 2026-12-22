@@ -6,21 +6,20 @@ import type { ServicesStorage, StatenetParts, UiPartRepository } from '@punyts/s
 import { workspaceSaves } from '@punyts/stateui-pg';
 import { PgEpochStorage, PgByteStore } from '@punyts/statenet-pg';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
-import { Accounts } from '@punyts/statenet-pg/edge';
 import { Chats } from '@punyts/statenet-pg/edge';
-import { Grants } from '@punyts/statenet-pg/edge';
 import { StateWriter } from '@punyts/statenet/node';
 import { aggregateStorage, PgNamespaceWorkspaces } from '@punyts/statenet-pg';
 import { pgWorkspaceStorage } from '../storage/workspace/workspaceStorage.js';
-import { pgEdgeStores } from '../edgeStores.js';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { AppAccess, moveAppToOrg } from '@punyts/statenet/edge';
-import { Orgs } from '@punyts/statenet-pg/edge';
-import { Permissions } from '@punyts/statenet-pg/edge';
-import { OrgError } from '@punyts/statenet/edge';
+import { NO_BROWSER, startTestEdge } from '../testing/edge.js';
+import type { TestEdge } from '../testing/edge.js';
+import { TEST_SYSTEM_SEED } from '../testing/product.js';
+import { moveAppToOrg, OrgError } from '@punyts/statenet/edge';
+import type { AppAccess, OrgStore } from '@punyts/statenet/edge';
 
 let test: TestDatabase;
-let orgs: Orgs;
+let edge: TestEdge;
+let orgs: OrgStore;
 let access: AppAccess;
 let ana: string;
 let ben: string;
@@ -30,9 +29,10 @@ let opened: Map<string, StatenetParts>;
 beforeEach(async () => {
     test = await edgeTestDatabase();
     opened = new Map();
-    orgs = new Orgs(test.db);
-    access = new AppAccess(pgEdgeStores(test.db));
-    const accounts = new Accounts(test.db);
+    edge = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, starter: 'none', browser: NO_BROWSER });
+    orgs = edge.stores.orgs;
+    access = edge.access;
+    const { accounts } = edge.stores;
     ana = (await accounts.signIn({ provider: 'oidc', subject: 'ana' }, { name: 'Ana', email: 'ana@acme.test', emailVerified: true })).id;
     ben = (await accounts.signIn({ provider: 'oidc', subject: 'ben' }, { name: 'Ben', email: 'ben@acme.test', emailVerified: true })).id;
     cai = (await accounts.signIn({ provider: 'oidc', subject: 'cai' }, { name: 'Cai', email: 'cai@acme.test', emailVerified: false })).id;
@@ -40,6 +40,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
     for (const parts of opened.values()) await parts.close();
+    await edge.stop();
     await test.drop();
 });
 
@@ -68,110 +69,6 @@ async function appIn(workspaceId: string, name: string): Promise<string> {
 const stateOf = (): StateWriter => new StateWriter(new PgNamespaceWorkspaces(test.db), createAggregate(aggregateStorage(test.db, workspaceSaves({ embedRecords: false }))));
 
 const status = async (work: Promise<unknown>): Promise<number | undefined> => work.then(() => undefined).catch((error: unknown) => (error instanceof OrgError ? error.status : -1));
-
-describe('Orgs', () => {
-    it('should make an org with its workspace and its maker as owner, and refuse a slug that is taken', async () => {
-        // Act
-        const org = await orgs.create(ana, { name: 'Acme', slug: 'acme' });
-        const taken = await status(orgs.create(ben, { name: 'Other', slug: 'acme' }));
-
-        // Assert
-        expect(org).toMatchObject({ name: 'Acme', slug: 'acme' });
-        expect(await orgs.of(ana)).toEqual([expect.objectContaining({ id: org.id, role: 'owner', workspaceId: org.workspaceId })]);
-        expect(taken).toBe(409);
-        expect((await orgs.auditLog(ana, org.id)).map((event) => event['action'])).toEqual(['org.created']);
-    });
-
-    it("should keep an invite waiting for the person it names, to join or decline from their own page", async () => {
-        // Arrange
-        const org = await orgs.create(ana, { name: 'Acme', slug: 'acme' });
-        const other = await orgs.create(ana, { name: 'Other', slug: 'other' });
-        await orgs.invite(ana, org.id, { email: 'Ben@Acme.test', role: 'builder' });
-        await orgs.invite(ana, other.id, { email: 'ben@acme.test', role: 'member' });
-        await orgs.invite(ana, org.id, { email: 'cai@acme.test', role: 'member' });
-
-        // Act
-        const waiting = await orgs.pendingFor(ben);
-        const unverified = await orgs.pendingFor(cai);
-        const byOthers = await status(orgs.acceptInvite(waiting[0]!.id, cai));
-        const declineByOthers = await status(orgs.decline(waiting[1]!.id, ana));
-        const joined = await orgs.acceptInvite(waiting.find((invite) => invite.org.id === org.id)!.id, ben);
-        await orgs.decline(waiting.find((invite) => invite.org.id === other.id)!.id, ben);
-        const after = await orgs.pendingFor(ben);
-        const again = await status(orgs.acceptInvite(waiting.find((invite) => invite.org.id === other.id)!.id, ben));
-
-        // Assert
-        expect(waiting.map((invite) => [invite.org.name, invite.role, invite.invitedBy])).toEqual([
-            ['Other', 'member', 'Ana'],
-            ['Acme', 'builder', 'Ana']
-        ]);
-        expect(unverified).toEqual([]);
-        expect(byOthers).toBe(403);
-        expect(declineByOthers).toBe(404);
-        expect(joined.id).toBe(org.id);
-        expect(await orgs.role(org.id, ben)).toBe('builder');
-        expect(after).toEqual([]);
-        expect(again).toBe(404);
-        expect(await orgs.role(other.id, ben)).toBeUndefined();
-    });
-
-    it('should not show an invite to an org the person is in already, and stop the link of a declined invite', async () => {
-        // Arrange
-        const org = await orgs.create(ana, { name: 'Acme', slug: 'acme' });
-        const declined = await orgs.invite(ana, org.id, { email: 'ben@acme.test', role: 'member' });
-        const waiting = await orgs.pendingFor(ben);
-        await orgs.decline(waiting[0]!.id, ben);
-        const self = await orgs.invite(ana, org.id, { email: 'ana@acme.test', role: 'member' });
-
-        // Act / Assert
-        expect(await status(orgs.accept(declined.token, ben))).toBe(404);
-        expect(await orgs.invitation(declined.token)).toBeUndefined();
-        expect(await orgs.pendingFor(ana)).toEqual([]);
-        expect(await orgs.invitation(self.token)).toBeDefined();
-    });
-
-    it('should let an invite be accepted once, only by its verified email, before it expires', async () => {
-        // Arrange
-        const org = await orgs.create(ana, { name: 'Acme', slug: 'acme' });
-        const team = await orgs.createGroup(ana, org.id, 'Field Ops');
-        const forBen = await orgs.invite(ana, org.id, { email: 'BEN@acme.test', role: 'builder', groups: [team.id] });
-        const forCai = await orgs.invite(ana, org.id, { email: 'cai@acme.test', role: 'member' });
-
-        // Act
-        const wrongPerson = await status(orgs.accept(forBen.token, cai));
-        await orgs.accept(forBen.token, ben);
-        const again = await status(orgs.accept(forBen.token, ben));
-        const unverified = await status(orgs.accept(forCai.token, cai));
-
-        // Assert
-        expect(wrongPerson).toBe(403);
-        expect(again).toBe(404);
-        expect(unverified).toBe(403);
-        expect(await orgs.role(org.id, ben)).toBe('builder');
-        expect(await orgs.groupIdsOf(org.id, ben)).toEqual([team.id]);
-        expect(await orgs.role(org.id, cai)).toBeUndefined();
-    });
-
-    it('should keep roles to the people allowed to change them, and always keep an owner', async () => {
-        // Arrange
-        const org = await orgs.create(ana, { name: 'Acme', slug: 'acme' });
-        await orgs.accept((await orgs.invite(ana, org.id, { email: 'ben@acme.test', role: 'admin' })).token, ben);
-
-        // Act
-        const adminMakesOwner = await status(orgs.setRole(ben, org.id, ben, 'owner'));
-        const lastOwnerLeaves = await status(orgs.remove(ana, org.id, ana));
-        const lastOwnerSteps = await status(orgs.setRole(ana, org.id, ana, 'member'));
-        await orgs.setRole(ana, org.id, ben, 'owner');
-        await orgs.remove(ana, org.id, ana);
-
-        // Assert
-        expect(adminMakesOwner).toBe(403);
-        expect(lastOwnerLeaves).toBe(409);
-        expect(lastOwnerSteps).toBe(409);
-        expect((await orgs.members(ben, org.id)).map((member) => [member.name, member.role])).toEqual([['Ben', 'owner']]);
-        expect((await orgs.auditLog(ben, org.id)).map((event) => event['action'])).toContain('member.left');
-    });
-});
 
 describe('AppAccess', () => {
     it("should give owners and makers manage, and others the highest of their own and their groups' entries", async () => {
@@ -216,10 +113,10 @@ describe('moveAppToOrg', () => {
         await mine.instances(ana).write(app, {}, { route: { screen: 'edit' } });
         await mine.instances(ben).writeData(app, 'notes', { model: 'note', records: { a: { text: 'one' } } });
         await new Chats(test.db).append(ana, app, { role: 'person', text: 'Make it blue', at: new Date().toISOString() });
-        const link = await new Grants(test.db).create(ana, { id: app, name: 'tracker' }, 'use', ana);
+        const link = await edge.stores.grants.create(ana, { id: app, name: 'tracker' }, 'use', ana);
 
         // Act
-        const moved = await moveAppToOrg({ ...pgEdgeStores(test.db), orgs }, stateOf(), partsOf, { userId: ana, appId: app, orgId: org.id, functions: [] });
+        const moved = await moveAppToOrg(edge.stores, stateOf(), partsOf, { userId: ana, appId: app, orgId: org.id, functions: [] });
 
         // Assert
         const theirs = storageOf(org.workspaceId);
@@ -230,7 +127,7 @@ describe('moveAppToOrg', () => {
         expect((await theirs.instances(ana).get(app)).value).toEqual({ route: { screen: 'edit' } });
         expect((await theirs.instances(ben).getData(app, 'notes')).value?.records).toEqual({ a: { text: 'one' } });
         expect((await new Chats(test.db).read(ana, app, org.workspaceId)).map((entry) => entry.text)).toEqual(['Make it blue']);
-        expect((await new Grants(test.db).byToken(link.token))?.ownerId).toBe(org.workspaceId);
+        expect((await edge.stores.grants.byToken(link.token))?.ownerId).toBe(org.workspaceId);
         expect(await access.locate(ana, app)).toEqual({ workspaceId: org.workspaceId, orgId: org.id, permission: 'manage' });
         expect((await orgs.auditLog(ben, org.id)).map((event) => event['action'])).toContain('app.moved_in');
     });
@@ -240,7 +137,7 @@ describe('moveAppToOrg', () => {
         const org = await orgs.create(ben, { name: 'Acme', slug: 'acme' });
         await orgs.accept((await orgs.invite(ben, org.id, { email: 'ana@acme.test', role: 'builder' })).token, ana);
         const app = await appIn(ana, 'album');
-        const permissions = new Permissions(test.db);
+        const { permissions } = edge.stores;
         const [fromNumber, intoNumber] = [(await permissions.numberOf(ana)) as string, (await permissions.numberOf(org.id)) as string];
         const bytes = new Uint8Array(1024 * 1024 + 5).map((_, index) => index % 251);
         const put = await new PgByteStore(test.db, ana).put(fromNumber, bytes, 10 * 1024 * 1024);
@@ -248,7 +145,7 @@ describe('moveAppToOrg', () => {
         await storageOf(ana).instances(ana).write(app, {}, { data: { photo: { type: 'model/gltf-binary', codec: '', size: put.size, segments: { s0: { at: 0, bytes: { '@bytes': put.hash, size: put.size } } } } } });
 
         // Act
-        await moveAppToOrg({ ...pgEdgeStores(test.db), orgs }, stateOf(), partsOf, { userId: ana, appId: app, orgId: org.id, functions: [] });
+        await moveAppToOrg(edge.stores, stateOf(), partsOf, { userId: ana, appId: app, orgId: org.id, functions: [] });
 
         // Assert
         const theirs = new PgByteStore(test.db, org.workspaceId);
@@ -267,7 +164,7 @@ describe('moveAppToOrg', () => {
         const http = { id: '00000000-0000-4000-8000-000000000001', path: '$.functions.host.http', kind: 'effect', runs: ['server'], summary: 'HTTP', inputs: {}, outputs: {} } as const;
 
         // Act
-        const moved = await moveAppToOrg({ ...pgEdgeStores(test.db), orgs }, stateOf(), partsOf, { userId: ana, appId: created.part.id, orgId: org.id, functions: [http] });
+        const moved = await moveAppToOrg(edge.stores, stateOf(), partsOf, { userId: ana, appId: created.part.id, orgId: org.id, functions: [http] });
 
         // Assert
         expect(moved.missingFunctions).toEqual(['$.functions.host.tax']);
@@ -284,11 +181,11 @@ describe('moveAppToOrg', () => {
         await storageOf(ana).instances(ana).write(app, {}, { route: { screen: 'edit' } });
         // the server stops while people's state is moved, after the parts were copied and the move committed
         const cut = { move: async () => Promise.reject(new Error('connection lost')) } as unknown as StateWriter;
-        const first = await status(moveAppToOrg({ ...pgEdgeStores(test.db), orgs }, cut, partsOf, { userId: ana, appId: app, orgId: org.id, functions: [] }));
-        const row = (await test.db.query<{ moved: boolean; copied: { name: string } | null }>('SELECT moved, copied FROM app_move WHERE app_id = $1', [app])).rows[0];
+        const first = await status(moveAppToOrg(edge.stores, cut, partsOf, { userId: ana, appId: app, orgId: org.id, functions: [] }));
+        const row = await edge.stores.appMoves.pending(ana, app);
 
         // Act
-        const moved = await moveAppToOrg({ ...pgEdgeStores(test.db), orgs }, stateOf(), partsOf, { userId: ana, appId: app, orgId: org.id, functions: [] });
+        const moved = await moveAppToOrg(edge.stores, stateOf(), partsOf, { userId: ana, appId: app, orgId: org.id, functions: [] });
 
         // Assert
         expect(first).toBe(-1);
@@ -298,7 +195,7 @@ describe('moveAppToOrg', () => {
         expect(await (await partsOf(ana)).findById('apps', app)).toBeUndefined();
         expect((await storageOf(org.workspaceId).instances(ana).get(app)).value).toEqual({ route: { screen: 'edit' } });
         expect((await orgs.auditLog(ben, org.id)).filter((event) => event['action'] === 'app.moved_in')).toHaveLength(1);
-        expect((await test.db.query('SELECT 1 FROM app_move WHERE app_id = $1', [app])).rows).toHaveLength(0);
+        expect(await edge.stores.appMoves.pending(ana, app)).toBeUndefined();
     });
 
     it('should take up a move whose copy landed before it was recorded, without copying the app again', async () => {
@@ -307,13 +204,13 @@ describe('moveAppToOrg', () => {
         await orgs.accept((await orgs.invite(ben, org.id, { email: 'ana@acme.test', role: 'builder' })).token, ana);
         const app = await appIn(ana, 'tracker');
         // the pending move was written and the parts copied, and the server stopped before it recorded the copy
-        await test.db.query('INSERT INTO app_move (user_id, app_id, org_id, started_at) VALUES ($1, $2, $3, now())', [ana.toLowerCase(), app, org.id]);
+        await edge.stores.appMoves.start(ana, app, org.id);
         const theirs = await partsOf(org.workspaceId);
         await theirs.create({ kind: 'themes', name: 'brand', body: { tokens: {} } as never });
         const copy = await theirs.create({ kind: 'apps', name: 'tracker', id: app, body: { home: 'home', themes: ['brand'], screens: { home: { root: { component: 'column' } } } } as never });
 
         // Act
-        const moved = await moveAppToOrg({ ...pgEdgeStores(test.db), orgs }, stateOf(), partsOf, { userId: ana, appId: app, orgId: org.id, functions: [] });
+        const moved = await moveAppToOrg(edge.stores, stateOf(), partsOf, { userId: ana, appId: app, orgId: org.id, functions: [] });
 
         // Assert
         expect(copy.kind).toBe('created');
@@ -330,7 +227,7 @@ describe('moveAppToOrg', () => {
         const app = await appIn(ana, 'diary');
 
         // Act
-        const refused = await status(moveAppToOrg({ ...pgEdgeStores(test.db), orgs }, stateOf(), partsOf, { userId: ana, appId: app, orgId: org.id, functions: [] }));
+        const refused = await status(moveAppToOrg(edge.stores, stateOf(), partsOf, { userId: ana, appId: app, orgId: org.id, functions: [] }));
 
         // Assert
         expect(refused).toBe(403);
@@ -345,12 +242,12 @@ describe('moveAppToOrg', () => {
         const created = await (await partsOf(ana)).create({ kind: 'apps', name: 'tracker', id: starter, body: { home: 'home', screens: { home: { root: { component: 'column' } } } } as never });
 
         // Act
-        const refused = await status(moveAppToOrg({ ...pgEdgeStores(test.db), orgs }, stateOf(), partsOf, { userId: ana, appId: starter, orgId: org.id, functions: [] }));
+        const refused = await status(moveAppToOrg(edge.stores, stateOf(), partsOf, { userId: ana, appId: starter, orgId: org.id, functions: [] }));
 
         // Assert
         expect(created.kind).toBe('created');
         expect(refused).toBe(409);
         expect(await (await partsOf(ana)).findById('apps', starter)).toBeDefined();
-        expect((await test.db.query('SELECT 1 FROM app_move WHERE app_id = $1', [starter])).rows).toHaveLength(0);
+        expect(await edge.stores.appMoves.pending(ana, starter)).toBeUndefined();
     });
 });

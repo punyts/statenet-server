@@ -1,11 +1,10 @@
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Feedback } from '@punyts/statenet-pg/edge';
 import { FEEDBACK_PER_HOUR, feedbackMessage, memoryMailer } from '@punyts/statenet/edge';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { startPgEdge } from '../backend.js';
-import type { RunningPgEdge } from '../backend.js';
+import { editAccount, startTestEdge } from '../testing/edge.js';
+import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 /** No headless browser: these tests never preview */
@@ -26,7 +25,7 @@ const noBrowser: PreviewBrowser = {
 
 describe("The editor's bug button over HTTP", () => {
     let test: TestDatabase;
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
     let alice: string;
     let bob: string;
     let aliceId: string;
@@ -46,7 +45,7 @@ describe("The editor's bug button over HTTP", () => {
 
     beforeAll(async () => {
         test = await edgeTestDatabase();
-        magnetic = await startPgEdge({
+        magnetic = await startTestEdge({
             systemSeed: TEST_SYSTEM_SEED,
             database: test.db,
             host: '127.0.0.1',
@@ -62,7 +61,7 @@ describe("The editor's bug button over HTTP", () => {
         alice = await signIn('alice');
         bob = await signIn('bob');
         aliceId = (await magnetic.sessions.find(alice.split('=')[1] as string))?.userId as string;
-        await magnetic.database.query("UPDATE app_user SET email = 'alice@example.com' WHERE id = $1", [aliceId]);
+        await editAccount(magnetic, aliceId, { email: 'alice@example.com' });
         const orgId = ((await (await send('/orgs', alice, 'POST', { name: 'Acme', slug: 'acme' })).json()) as { id: string }).id;
         appId = ((await (await send(`/orgs/${orgId}/apps`, alice, 'POST', { name: 'Tickets' })).json()) as { id: string }).id;
     }, 60_000);
@@ -78,7 +77,7 @@ describe("The editor's bug button over HTTP", () => {
 
         // Assert
         expect(response.status).toBe(200);
-        const [entry] = await new Feedback(magnetic.database).latest();
+        const [entry] = await magnetic.stores.feedback.latest();
         expect(entry).toMatchObject({ kind: 'feature', text: 'Let me undo a change\nfrom the chat', userId: aliceId, userName: 'alice', email: 'alice@example.com', appId, appName: 'tickets', context: { size: 'phone', language: 'en' }, userAgent: 'TestBrowser/1.0' });
         await expect.poll(() => mailer.feedbackSent.length).toBe(1);
         expect(mailer.feedbackSent[0]).toMatchObject({ to: 'feedback@magnetic.example', kind: 'feature', fromName: 'alice', fromEmail: 'alice@example.com', appName: 'tickets', context: { size: 'phone', language: 'en', app: appId, browser: 'TestBrowser/1.0' } });
@@ -90,7 +89,7 @@ describe("The editor's bug button over HTTP", () => {
         expect((await send(`/edit/${appId}/feedback`, alice, 'POST', { kind: 'praise', text: 'Lovely' })).status).toBe(400);
         expect((await send(`/edit/${appId}/feedback`, alice, 'POST', { kind: 'bug', text: 'x'.repeat(4001) })).status).toBe(400);
         expect((await send(`/edit/${appId}/feedback`, bob, 'POST', { kind: 'bug', text: 'Not my app' })).status).toBe(404);
-        const sent = (await magnetic.database.query<{ sent: number }>('SELECT count(*)::int AS sent FROM feedback')).rows[0]?.sent ?? 0;
+        const sent = await magnetic.stores.feedback.sentLastHour(aliceId);
         for (let index = sent; index < FEEDBACK_PER_HOUR; index++) expect((await send(`/edit/${appId}/feedback`, alice, 'POST', { kind: 'bug', text: `Bug ${index}` })).status).toBe(200);
         const tooMany = await send(`/edit/${appId}/feedback`, alice, 'POST', { kind: 'bug', text: 'One more' });
         expect(tooMany.status).toBe(429);

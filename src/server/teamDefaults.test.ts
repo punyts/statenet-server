@@ -6,8 +6,8 @@ import { WebSocket } from 'ws';
 import type { Database } from '@punyts/statenet-pg';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { startPgEdge } from '../backend.js';
-import type { RunningPgEdge } from '../backend.js';
+import { editAccount, startTestEdge } from '../testing/edge.js';
+import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const databases: TestDatabase[] = [];
@@ -62,7 +62,7 @@ interface View {
 }
 
 /** Opens a view socket of an app, with the query the page's sync client adds (`run=defaults` in Team defaults mode) */
-function openView(magnetic: RunningPgEdge, appId: string, cookie: string, query = ''): Promise<View> {
+function openView(magnetic: TestEdge, appId: string, cookie: string, query = ''): Promise<View> {
     return new Promise((resolve, reject) => {
         const ws = new WebSocket(`${magnetic.origin.replace('http', 'ws')}/apps/${appId}/sync?view=${randomUUID()}${query}`, { headers: { Origin: magnetic.origin, Cookie: cookie } });
         const frames: Frame[] = [];
@@ -102,7 +102,7 @@ const runOf = (html: string): string | undefined => /data-run="([^"]+)"/.exec(ht
 
 /** An org's team defaults of its apps (docs/design/instance-layers-and-history.md, "Team defaults") over HTTP */
 describe('Team defaults over HTTP', () => {
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
     let alice: string;
     let bob: string;
     let bobId: string;
@@ -128,12 +128,12 @@ describe('Team defaults over HTTP', () => {
     }
 
     beforeAll(async () => {
-        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser });
         alice = await signIn(magnetic.origin, 'alice');
         bob = await signIn(magnetic.origin, 'bob');
         bobId = (await magnetic.sessions.find(bob.split('=')[1] as string))?.userId as string;
         // Development users have no email; an invite needs a verified one
-        await magnetic.database.query("UPDATE app_user SET email = 'bob@acme.test', email_verified = true WHERE id = $1", [bobId]);
+        await editAccount(magnetic, bobId, { email: 'bob@acme.test', emailVerified: true });
         orgId = ((await (await send('/orgs', alice, 'POST', { name: 'Acme', slug: 'acme' })).json()) as { id: string }).id;
         const invite = (await (await send(`/orgs/${orgId}/invites`, alice, 'POST', { email: 'bob@acme.test', role: 'member' })).json()) as { link: string };
         expect((await send(`/invites/${invite.link.split('/invites/')[1]}/accept`, bob, 'POST')).status).toBe(200);

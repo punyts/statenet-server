@@ -6,8 +6,9 @@ import { WebSocket } from 'ws';
 import type { Database } from '@punyts/statenet-pg';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { startPgEdge } from '../backend.js';
-import type { PgEdgeOptions, RunningPgEdge } from '../backend.js';
+import { editAccount, setMember, startTestEdge } from '../testing/edge.js';
+import type { PgEdgeOptions } from '../backend.js';
+import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const databases: TestDatabase[] = [];
@@ -39,8 +40,8 @@ const noBrowser: PreviewBrowser = {
     close: async () => undefined
 };
 
-async function start(extra: Partial<PgEdgeOptions> = {}): Promise<RunningPgEdge> {
-    return startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, ...extra });
+async function start(extra: Partial<PgEdgeOptions> = {}): Promise<TestEdge> {
+    return startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, ...extra });
 }
 
 /** Signs a development user in and returns the `Cookie` header that carries the session */
@@ -59,7 +60,7 @@ async function signIn(origin: string, user: string): Promise<string> {
 const get = (origin: string, path: string, cookie?: string): Promise<Response> => fetch(`${origin}${path}`, { redirect: 'manual', ...(cookie !== undefined && { headers: { Cookie: cookie } }) });
 
 /** Opens a view socket; resolves with the socket once open, or with the refusal's status */
-function openSocket(magnetic: RunningPgEdge, appId: string, cookie?: string): Promise<WebSocket | number> {
+function openSocket(magnetic: TestEdge, appId: string, cookie?: string): Promise<WebSocket | number> {
     return new Promise((resolve, reject) => {
         const ws = new WebSocket(`${magnetic.origin.replace('http', 'ws')}/apps/${appId}/sync?view=${randomUUID()}`, {
             headers: { Origin: magnetic.origin, ...(cookie !== undefined && { Cookie: cookie }) }
@@ -71,7 +72,7 @@ function openSocket(magnetic: RunningPgEdge, appId: string, cookie?: string): Pr
 }
 
 describe('Orgs over HTTP', () => {
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
     let alice: string;
     let bob: string;
     let bobId: string;
@@ -93,7 +94,7 @@ describe('Orgs over HTTP', () => {
         aliceId = (await magnetic.sessions.find(alice.split('=')[1]))?.userId as string;
         bobId = (await magnetic.sessions.find(bob.split('=')[1]))?.userId as string;
         // Development users have no email; an invite needs a verified one
-        await magnetic.database.query("UPDATE app_user SET email = 'bob@acme.test', email_verified = true WHERE id = $1", [bobId]);
+        await editAccount(magnetic, bobId, { email: 'bob@acme.test', emailVerified: true });
         const made = await send('/orgs', alice, 'POST', { name: 'Acme', slug: 'acme' });
         orgId = ((await made.json()) as { id: string }).id;
         const invite = (await (await send(`/orgs/${orgId}/invites`, alice, 'POST', { email: 'bob@acme.test', role: 'member' })).json()) as { link: string };
@@ -140,7 +141,7 @@ describe('Orgs over HTTP', () => {
 
     it("should move an app of one's own into the org, keeping its address", async () => {
         // Arrange
-        await magnetic.database.query("UPDATE org_member SET role = 'builder' WHERE org_id = $1 AND user_id = $2", [orgId, bobId]);
+        await setMember(magnetic, orgId, bobId, 'builder');
         const made = await fetch(`${magnetic.origin}/new`, {
             method: 'POST',
             headers: { Cookie: bob, Origin: magnetic.origin, Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },

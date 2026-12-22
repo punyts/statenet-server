@@ -276,7 +276,7 @@ describe('several Magnetic servers on one database', () => {
         const before = await editorAt(one);
         const old = (await (await one.workspaces.get(aliceId)).parts.findById('apps', before.id)) as UiPart<'apps'>;
         const view = await viewAt(one, old);
-        await two.database.query("UPDATE workspace_stamp SET value = jsonb_set(value::jsonb, '{stamp}', '\"before-the-deploy\"') WHERE workspace_id = $1 AND name = 'editor'", [aliceId]);
+        await two.stores.stamps.set(aliceId, 'editor', { ...(await two.stores.stamps.get<object>(aliceId, 'editor')), stamp: 'before-the-deploy' });
 
         // Act: the page asks server two for it
         const after = await editorAt(two);

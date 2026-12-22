@@ -8,8 +8,9 @@ import { homeOf } from '@punyts/statenet/edge/testing';
 import type { Database } from '@punyts/statenet-pg';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { startPgEdge } from '../backend.js';
-import type { PgEdgeOptions, RunningPgEdge } from '../backend.js';
+import type { PgEdgeOptions } from '../backend.js';
+import { startTestEdge } from '../testing/edge.js';
+import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 const databases: TestDatabase[] = [];
 /** A database of its own for each server a test starts, dropped after the file */
@@ -41,8 +42,8 @@ const noBrowser: PreviewBrowser = {
     close: async () => undefined
 };
 
-async function start(extra: Partial<PgEdgeOptions> = {}): Promise<RunningPgEdge> {
-    return startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, ...extra });
+async function start(extra: Partial<PgEdgeOptions> = {}): Promise<TestEdge> {
+    return startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, ...extra });
 }
 
 /** Signs a development user in and returns the `Cookie` header that carries the session */
@@ -61,7 +62,7 @@ async function signIn(origin: string, user: string): Promise<string> {
 const get = (origin: string, path: string, cookie?: string): Promise<Response> => fetch(`${origin}${path}`, { redirect: 'manual', ...(cookie !== undefined && { headers: { Cookie: cookie } }) });
 
 /** Opens a view socket; resolves with the socket once open, or with the refusal's status */
-function openSocket(magnetic: RunningPgEdge, appId: string, cookie?: string): Promise<WebSocket | number> {
+function openSocket(magnetic: TestEdge, appId: string, cookie?: string): Promise<WebSocket | number> {
     return new Promise((resolve, reject) => {
         const ws = new WebSocket(`${magnetic.origin.replace('http', 'ws')}/apps/${appId}/sync?view=${randomUUID()}`, {
             headers: { Origin: magnetic.origin, ...(cookie !== undefined && { Cookie: cookie }) }
@@ -74,7 +75,7 @@ function openSocket(magnetic: RunningPgEdge, appId: string, cookie?: string): Pr
 
 const closed = (ws: WebSocket): Promise<{ code: number; reason: string }> => new Promise((resolve) => ws.once('close', (code, reason) => resolve({ code, reason: reason.toString() })));
 
-async function createApp(magnetic: RunningPgEdge, cookie: string, name: string): Promise<string> {
+async function createApp(magnetic: TestEdge, cookie: string, name: string): Promise<string> {
     const session = await magnetic.sessions.find(cookie.split('=')[1]);
     if (session === undefined) throw new Error('signed in');
     const services = await magnetic.workspaces.get(session.userId);
@@ -84,7 +85,7 @@ async function createApp(magnetic: RunningPgEdge, cookie: string, name: string):
 }
 
 describe('Magnetic', () => {
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
     let alice: string;
     let bob: string;
     let aliceApp: string;
@@ -156,7 +157,9 @@ describe('Magnetic', () => {
             expect(cookie).toContain('HttpOnly');
             expect(cookie).toContain('SameSite=Lax');
             expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-            expect(JSON.stringify((await magnetic.database.query('SELECT * FROM session')).rows)).not.toContain(token);
+            const userId = (await magnetic.sessions.find(token))?.userId as string;
+            expect(userId).toBeDefined();
+            expect(JSON.stringify(await magnetic.records.read(userId))).not.toContain(token);
         });
 
         it('should sign the same development user in as the same user each time', async () => {

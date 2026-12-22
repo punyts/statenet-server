@@ -7,13 +7,13 @@ import type { AgentModel, ModelListener, ModelMessage, ModelRequest } from '@pun
 import { APP_BUSY, SMALLER_INPUTS_NOTE } from '@punyts/statenet/edge';
 import type { AgentEvent } from '@punyts/statenet/edge';
 import { Chats } from '@punyts/statenet-pg/edge';
-import { appNameOf } from '@punyts/statenet/edge';
+import { appNameOf, collection } from '@punyts/statenet/edge';
 import type { Database } from '@punyts/statenet-pg';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { type ChatEntry, costOf, WEB_SEARCH_PRICE } from '@punyts/statenet/edge';
-import { startPgEdge } from '../backend.js';
-import type { RunningPgEdge } from '../backend.js';
+import { setMember, startTestEdge } from '../testing/edge.js';
+import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 import { giveCredit } from '../testing/credit.js';
 const databases: TestDatabase[] = [];
@@ -68,10 +68,10 @@ function answer(content: unknown[], stopReason: string): ModelMessage {
 }
 
 /** Signs a dev user in, with agent use of their own for their own apps */
-async function signIn(edge: RunningPgEdge, user: string): Promise<string> {
+async function signIn(edge: TestEdge, user: string): Promise<string> {
     const response = await fetch(`${edge.origin}/signin/dev`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ user }).toString(), redirect: 'manual' });
     const cookie = (response.headers.get('set-cookie') ?? '').split(';')[0] as string;
-    await giveCredit(edge.database, (await edge.sessions.find(cookie.split('=')[1]))?.userId as string);
+    await giveCredit(edge, (await edge.sessions.find(cookie.split('=')[1]))?.userId as string);
     return cookie;
 }
 
@@ -122,14 +122,14 @@ async function opened(origin: string, appId: string, cookie: string, until: (eve
 }
 
 describe('Agent turns', () => {
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
     const model = new ScriptedModel();
     let alice: string;
     let aliceId: string;
     let appId: string;
 
     beforeAll(async () => {
-        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, agent: { model } });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, agent: { model } });
         alice = await signIn(magnetic, 'alice');
         aliceId = (await magnetic.sessions.find(alice.split('=')[1]))?.userId as string;
         const created = await fetch(`${magnetic.origin}/new`, { method: 'POST', headers: { Cookie: alice, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=Greeting+Card', redirect: 'manual' });
@@ -480,7 +480,7 @@ describe('Agent turns', () => {
         const bobId = (await magnetic.sessions.find(bob.split('=')[1]))?.userId as string;
         const org = await magnetic.orgs.create(aliceId, { name: 'Turn Co', slug: 'turn-co' });
         await magnetic.policies.set(aliceId, org.id, { monthlyBudget: 50 });
-        await magnetic.database.query("INSERT INTO org_member (org_id, user_id, role) VALUES ($1, $2, 'builder')", [org.id, bobId]);
+        await setMember(magnetic, org.id, bobId, 'builder');
         const json = (cookie: string): Record<string, string> => ({ Cookie: cookie, Origin: magnetic.origin, 'Content-Type': 'application/json' });
         const made = await fetch(`${magnetic.origin}/orgs/${org.id}/apps`, { method: 'POST', headers: json(alice), body: JSON.stringify({ name: 'Shared board' }) });
         const orgAppId = ((await made.json()) as { id: string }).id;
@@ -542,7 +542,7 @@ describe('Agent turns', () => {
     });
 
     it('should end a turn that reaches its tool-call limit with a last answer that runs no tool', async () => {
-        const limited = await startPgEdge({
+        const limited = await startTestEdge({
             systemSeed: TEST_SYSTEM_SEED,
             database: await freshDb(),
             host: '127.0.0.1',
@@ -604,7 +604,7 @@ describe('Agent turns', () => {
     });
 
     it('should end a turn as soon as it spends the last of the budget', async () => {
-        const capped = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['dan'], starter: 'none', browser: noBrowser, agent: { model, budgets: { monthly: 100 } } });
+        const capped = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['dan'], starter: 'none', browser: noBrowser, agent: { model, budgets: { monthly: 100 } } });
         try {
             const dan = await signIn(capped, 'dan');
             // dan has $100.00: spending all but $0.01 of it leaves the second answer to cross it
@@ -631,7 +631,7 @@ describe('Agent turns', () => {
 });
 
 describe('Agent turns with web access', () => {
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
     const model = new ScriptedModel();
     let erin: string;
     let erinId: string;
@@ -652,7 +652,7 @@ describe('Agent turns with web access', () => {
         categories = getCategories();
         setCategories([...categories, 'statenet.edge.*']);
         addListener(listener, ['statenet.edge.*']);
-        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['erin'], starter: 'none', browser: noBrowser, agent: { model, web: 'search' } });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['erin'], starter: 'none', browser: noBrowser, agent: { model, web: 'search' } });
         erin = await signIn(magnetic, 'erin');
         erinId = (await magnetic.sessions.find(erin.split('=')[1]))?.userId as string;
         const created = await fetch(`${magnetic.origin}/new`, { method: 'POST', headers: { Cookie: erin, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=Web+Notes', redirect: 'manual' });
@@ -760,9 +760,10 @@ describe('Agent turns with web access', () => {
             ['web_search', true]
         ]);
 
-        // The ledger holds the searches of each request
-        const rows = (await magnetic.database.query('SELECT web_searches FROM agent_request WHERE user_id = $1 ORDER BY id', [erinId])).rows;
-        expect(rows).toEqual([{ web_searches: 1 }, { web_searches: null }, { web_searches: 1 }]);
+        // The workspace's usage of the day counts the requests and their searches
+        const records = await magnetic.records.read(erinId);
+        const usage = Object.keys(collection(records, 'usage')).flatMap((day) => Object.values(collection(records, 'usage', day)));
+        expect(usage).toEqual([expect.objectContaining({ userId: erinId, appId, requests: 3, webSearches: 2 })]);
 
         // Reports hold the tool, the outcome and a fetch's host, never the path, the query, the search or the page
         const called = reported.filter((each) => each.message === 'Tool called').map((each) => each.details);
@@ -901,7 +902,7 @@ describe('Agent turns with web access', () => {
 
     it("should end a turn when the API's web calls reach the tool-call limit", async () => {
         // Arrange
-        const limited = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['fay'], starter: 'none', browser: noBrowser, agent: { model, web: 'fetch', limits: { toolCalls: 2, ms: 60_000, maxTokens: 1000 } } });
+        const limited = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['fay'], starter: 'none', browser: noBrowser, agent: { model, web: 'fetch', limits: { toolCalls: 2, ms: 60_000, maxTokens: 1000 } } });
         try {
             const fay = await signIn(limited, 'fay');
             const made = await fetch(`${limited.origin}/new`, { method: 'POST', headers: { Cookie: fay, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=reader', redirect: 'manual' });

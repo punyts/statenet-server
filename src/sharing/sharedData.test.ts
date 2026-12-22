@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PreviewBrowser, UiToolDefinition } from '@punyts/statenet/stateui';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
-import { PgEdgeDirectory } from '@punyts/statenet-pg/edge';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { sharedDataFacts } from '@punyts/statenet/edge';
-import { startPgEdge } from '../backend.js';
-import type { RunningPgEdge } from '../backend.js';
+import { editAccount, startTestEdge } from '../testing/edge.js';
+import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const silent = { info: () => undefined };
@@ -32,7 +31,7 @@ async function tool(tools: readonly UiToolDefinition[], name: string, args: Reco
 
 describe("An app reading another owner's dataset through a share", () => {
     let test: TestDatabase;
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
     const people: Record<string, { id: string; cookie: string; tools: readonly UiToolDefinition[] }> = {};
 
     /**
@@ -52,13 +51,13 @@ describe("An app reading another owner's dataset through a share", () => {
 
     beforeAll(async () => {
         test = await edgeTestDatabase();
-        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob', 'carol'], starter: 'none', browser: noBrowser, secretKey: 'a-test-secret-key-of-length' });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob', 'carol'], starter: 'none', browser: noBrowser, secretKey: 'a-test-secret-key-of-length' });
         for (const name of ['alice', 'bob', 'carol']) {
             const signedIn = await fetch(`${magnetic.origin}/signin/dev`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `user=${name}`, redirect: 'manual' });
             const cookie = (signedIn.headers.get('set-cookie') ?? '').split(';')[0] as string;
             const id = (await magnetic.sessions.find(cookie.split('=')[1] as string))?.userId as string;
             // Development users have no email: these are verified, as a provider's would be
-            await test.db.query('UPDATE app_user SET email = $2, email_verified = true WHERE id = $1', [id, `${name}@example.test`]);
+            await editAccount(magnetic, id, { email: `${name}@example.test`, emailVerified: true });
             people[name] = { id, cookie, tools: magnetic.toolsOf(await magnetic.workspaces.get(id)) };
         }
         // Alice's price list, the dataset she shares
@@ -119,10 +118,10 @@ describe("An app reading another owner's dataset through a share", () => {
     });
 
     it("should tell bob's agent what it can read, with the fields, and tell carol's nothing", async () => {
-        const facts = await sharedDataFacts(magnetic.stateGrants!, new PgEdgeDirectory(test.db), (id) => magnetic.workspaces.get(id), people['bob']?.id ?? '');
+        const facts = await sharedDataFacts(magnetic.stateGrants!, magnetic.stores.directory, (id) => magnetic.workspaces.get(id), people['bob']?.id ?? '');
         expect(facts).toContain(`- price-list, shared by alice: records of model price (name string, price number). Read it with uses.external.<alias> = { owner: "${people['alice']?.id}", dataset: "price-list" }`);
         expect(facts).not.toContain('secret-list');
-        expect(await sharedDataFacts(magnetic.stateGrants!, new PgEdgeDirectory(test.db), (id) => magnetic.workspaces.get(id), people['carol']?.id ?? '')).toBeUndefined();
+        expect(await sharedDataFacts(magnetic.stateGrants!, magnetic.stores.directory, (id) => magnetic.workspaces.get(id), people['carol']?.id ?? '')).toBeUndefined();
     });
 
     it("should clear what bob's app shows at once when alice stops sharing", async () => {

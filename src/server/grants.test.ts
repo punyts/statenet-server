@@ -6,8 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { orgSubject } from '@punyts/statenet/edge';
 import type { StateGrants } from '@punyts/statenet/edge';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { startPgEdge } from '../backend.js';
-import type { RunningPgEdge } from '../backend.js';
+import { setMember, startTestEdge } from '../testing/edge.js';
+import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const noBrowser: PreviewBrowser = {
@@ -29,7 +29,7 @@ const APP = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
 describe('Grants of state', () => {
     let database: TestDatabase;
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
     let grants: StateGrants;
     let alice: string;
     let bob: string;
@@ -49,7 +49,7 @@ describe('Grants of state', () => {
 
     beforeAll(async () => {
         database = await edgeTestDatabase();
-        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob', 'carol'], starter: 'none', browser: noBrowser, secretKey: 'a test secret key of some length' });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob', 'carol'], starter: 'none', browser: noBrowser, secretKey: 'a test secret key of some length' });
         grants = magnetic.stateGrants as StateGrants;
         [alice, bob, carol] = [await signIn('alice'), await signIn('bob'), await signIn('carol')];
         [aliceId, bobId, carolId] = [await idOf(alice), await idOf(bob), await idOf(carol)];
@@ -131,15 +131,15 @@ describe('Grants of state', () => {
     it("should read a member's state for the org through its standing grant, audited, and revoke it when they leave", async () => {
         // Arrange
         const org = await magnetic.orgs.create(aliceId, { name: 'Acme', slug: 'acme-grants' });
-        await magnetic.database.query("INSERT INTO org_member (org_id, user_id, role) VALUES ($1, $2, 'member')", [org.id, bobId]);
+        await setMember(magnetic, org.id, bobId, 'member');
         const made = await json(`/orgs/${org.id}/apps`, alice, 'POST', { name: 'Tickets' });
         const appId = ((await made.json()) as { id: string }).id;
         await magnetic.database.transaction((tx) => txInstances(tx, org.workspaceId, bobId, magnetic.owners).write(appId, {}, { route: { screen: 'list' } } as never), { workspaceIds: [org.workspaceId] });
 
         // Act
         const viewed = await json(`/orgs/${org.id}/apps/${appId}/instances/${bobId}`, alice, 'GET');
-        const grant = (await magnetic.database.query<{ id: string }>("SELECT id::text FROM permission WHERE kind = 'org-read' AND owner::text = $1", [magnetic.owners.of(bobId)])).rows[0]?.id as string;
-        const event = (await magnetic.database.query<{ detail: { grantId?: string } }>("SELECT detail FROM audit_event WHERE org_id = $1 AND action = 'instance.support_view'", [org.id])).rows[0];
+        const grant = (await magnetic.stores.permissions.held({ owner: magnetic.owners.of(bobId), kinds: ['org-read'] }))[0]?.id as string;
+        const event = (await magnetic.orgs.auditLog(aliceId, org.id)).find((entry) => entry['action'] === 'instance.support_view') as { detail: { grantId?: string } } | undefined;
         const token = await grants.tokenFor(grant);
         await json(`/orgs/${org.id}/members/${bobId}`, bob, 'DELETE');
         const afterLeaving = await grants.check({ subject: orgSubject(org.id), grants: [token] }, { address: `${bobId}/instance/${appId}`, path: '$', right: 'read' });
@@ -153,7 +153,7 @@ describe('Grants of state', () => {
     it("should keep grants of members' state in the org's apps inside the org when its policy says so", async () => {
         // Arrange
         const org = await magnetic.orgs.create(aliceId, { name: 'Closed', slug: 'closed-grants' });
-        await magnetic.database.query("INSERT INTO org_member (org_id, user_id, role) VALUES ($1, $2, 'builder')", [org.id, bobId]);
+        await setMember(magnetic, org.id, bobId, 'builder');
         const appId = ((await (await json(`/orgs/${org.id}/apps`, alice, 'POST', { name: 'Desk' })).json()) as { id: string }).id;
         await json(`/orgs/${org.id}/policy`, alice, 'POST', { grantsInOrg: true });
 

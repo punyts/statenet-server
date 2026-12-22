@@ -17,9 +17,10 @@ import type { KnownEmbeddingsFile } from '@punyts/stateui-pg';
 import { SEED_OWNERS, seedEmbeddingsFileOf } from '@punyts/statenet';
 import { aggregateStorage, assertMigrated, createDatabase, grantAggregateRole, grantAppRole, migrate, PgAuthorityKeys, PgDirectory } from '@punyts/statenet-pg';
 import type { Embedder } from '@punyts/stateui-pg';
-import { Feedback } from '@punyts/statenet-pg/edge';
+import { Feedback, StateEdgeRecords } from '@punyts/statenet/edge';
+import { OwnerNumbers } from '@punyts/statenet/node';
+import { PgEdgeRecordStorage, PgOwnerStore } from '@punyts/statenet-pg';
 import { AGGREGATE_READS, ALL_MIGRATIONS } from './storage/db.js';
-import { importPeople } from './storage/importFiles.js';
 import type { OidcProvider } from '@punyts/statenet/edge';
 import { MockAgentModel } from '@punyts/statenet/edge/testing';
 import { startMockOidcProvider } from '@punyts/statenet/edge/testing';
@@ -119,21 +120,13 @@ async function main(): Promise<void> {
         }
         return;
     }
-    if (options.command === 'import') {
-        try {
-            await migrate(database, ALL_MIGRATIONS);
-            const report = await importPeople(database, options.dataDir);
-            process.stdout.write(`statenet-server: imported ${report.users} users, ${report.identities} identities, ${report.sessions} sessions, ${report.grants} links, ${report.spend} spend rows, ${report.chats} chat entries and ${report.workspaces} workspaces (${report.parts} parts, ${report.instances} instances; ${report.workspacesSkipped} already there) from ${options.dataDir}\n`);
-            for (const reason of report.skipped) process.stdout.write(`statenet-server: skipped ${reason}\n`);
-        } finally {
-            await database.close();
-        }
-        return;
-    }
     if (options.command === 'feedback') {
         try {
             await assertMigrated(database, ALL_MIGRATIONS);
-            const entries = await new Feedback(database).latest(100);
+            // Read from storage only: the feedback is the system owner's edge records, and reading takes no authority
+            const numbers = new OwnerNumbers(new PgOwnerStore(database));
+            await numbers.load();
+            const entries = await new Feedback(new StateEdgeRecords(new PgEdgeRecordStorage(database), numbers, async () => undefined)).latest(100);
             if (entries.length === 0) process.stdout.write('statenet-server: no feedback yet\n');
             // The oldest first, so the newest ends the output
             for (const entry of entries.reverse()) {

@@ -1,10 +1,10 @@
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Budgets } from '@punyts/statenet-pg/edge';
+import { collection } from '@punyts/statenet/edge';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { startPgEdge } from '../backend.js';
-import type { RunningPgEdge } from '../backend.js';
+import { editAccount, startTestEdge } from '../testing/edge.js';
+import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 /** No headless browser: these tests never preview */
@@ -25,7 +25,7 @@ const noBrowser: PreviewBrowser = {
 
 describe('The admin pages over HTTP', () => {
     let test: TestDatabase;
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
     let admin: string;
     let bob: string;
     let bobId: string;
@@ -47,7 +47,7 @@ describe('The admin pages over HTTP', () => {
 
     beforeAll(async () => {
         test = await edgeTestDatabase();
-        magnetic = await startPgEdge({
+        magnetic = await startTestEdge({
             systemSeed: TEST_SYSTEM_SEED,
             database: test.db,
             host: '127.0.0.1',
@@ -61,14 +61,14 @@ describe('The admin pages over HTTP', () => {
         });
         const alice = await signIn('alice');
         admin = alice.cookie;
-        await magnetic.database.query("UPDATE app_user SET email = 'ops@example.com', email_verified = true, created_at = '2026-11-01' WHERE id = $1", [alice.id]);
+        await editAccount(magnetic, alice.id, { email: 'ops@example.com', emailVerified: true, createdAt: '2026-11-01T00:00:00.000Z' });
         const b = await signIn('bob');
         bob = b.cookie;
         bobId = b.id;
-        await magnetic.database.query("UPDATE app_user SET email = 'bob@example.com', created_at = '2026-11-02' WHERE id = $1", [bobId]);
+        await editAccount(magnetic, bobId, { email: 'bob@example.com', createdAt: '2026-11-02T00:00:00.000Z' });
         carolId = (await signIn('carol')).id;
-        await magnetic.database.query("UPDATE app_user SET created_at = '2026-11-03' WHERE id = $1", [carolId]);
-        await magnetic.database.query("INSERT INTO feedback (id, user_id, kind, text, app_name, context) VALUES (gen_random_uuid(), $1, 'bug', 'The <chart> is blank', 'sales', '{\"size\":\"phone\"}')", [bobId]);
+        await editAccount(magnetic, carolId, { createdAt: '2026-11-03T00:00:00.000Z' });
+        await magnetic.stores.feedback.add({ userId: bobId, kind: 'bug', text: 'The <chart> is blank', appName: 'sales', context: { size: 'phone' } });
     }, 60_000);
 
     afterAll(async () => {
@@ -78,9 +78,9 @@ describe('The admin pages over HTTP', () => {
 
     it('should be no page at all to someone who is not an admin, even with the email unverified', async () => {
         expect((await get('/admin', bob)).status).toBe(404);
-        await magnetic.database.query("UPDATE app_user SET email = 'ops@example.com', email_verified = false WHERE id = $1", [bobId]);
+        await editAccount(magnetic, bobId, { email: 'ops@example.com', emailVerified: false });
         expect((await get('/admin/people', bob)).status).toBe(404);
-        await magnetic.database.query("UPDATE app_user SET email = 'bob@example.com' WHERE id = $1", [bobId]);
+        await editAccount(magnetic, bobId, { email: 'bob@example.com' });
         expect((await fetch(`${magnetic.origin}/admin`, { redirect: 'manual' })).headers.get('location')).toBe('/signin?next=%2Fadmin');
     });
 
@@ -117,7 +117,7 @@ describe('The admin pages over HTTP', () => {
 
     it('should list people in sign-in order, and give agent use that lets them start a turn in their own apps', async () => {
         // Arrange: carol has no agent use of her own
-        const budgets = new Budgets(magnetic.database, LIMITS);
+        const { budgets } = magnetic.stores;
         expect(await budgets.check(carolId, carolId)).toMatch(/you have none/);
 
         // Act
@@ -135,7 +135,7 @@ describe('The admin pages over HTTP', () => {
         expect(refusedAsEffect.status).toBe(400);
         expect(await refusedAsEffect.json()).toEqual({ message: 'Give between $0.01 and $500.00, in cents at most.' });
         expect(await budgets.check(carolId, carolId)).toBeUndefined();
-        expect((await magnetic.database.query("SELECT kind, dollars::float AS dollars, note FROM agent_credit WHERE user_id = $1", [carolId])).rows).toEqual([{ kind: 'gift', dollars: 2.5, note: 'Tester' }]);
+        expect(Object.values(collection(await magnetic.records.read(carolId), 'credits')).map(({ kind, dollars, note }) => ({ kind, dollars, note }))).toEqual([{ kind: 'gift', dollars: 2.5, note: 'Tester' }]);
         expect((await post(`/admin/people/${carolId}/give`, bob, { dollars: '5' })).status).toBe(404);
     });
 

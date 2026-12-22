@@ -1,8 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { TestDatabase } from '@punyts/statenet-pg/testing';
-import { edgeTestDatabase } from '../testing/testDb.js';
-import { PgEditorViews } from '@punyts/statenet-pg/edge';
-import { EditorViews, keptPlaceOf } from '@punyts/statenet/edge';
+import { describe, expect, it } from 'vitest';
+import { EditorViews, keptPlaceOf, MemoryEdgeRecords, StateEditorViews } from '@punyts/statenet/edge';
 
 const U1 = '00000000-0000-4000-8000-0000000000d1';
 const U2 = '00000000-0000-4000-8000-0000000000d2';
@@ -25,19 +22,9 @@ describe('keptPlaceOf', () => {
 });
 
 describe('EditorViews', () => {
-    let test: TestDatabase;
-
-    beforeEach(async () => {
-        test = await edgeTestDatabase();
-    });
-
-    afterEach(async () => {
-        await test.drop();
-    });
-
     it('should keep where each person left a view of each app, the last place winning', async () => {
         // Arrange
-        const views = new EditorViews(new PgEditorViews(test.db));
+        const views = new EditorViews(new StateEditorViews(new MemoryEdgeRecords()));
 
         // Act
         const before = await views.of(U1, 'app-1', 'statenet');
@@ -54,7 +41,7 @@ describe('EditorViews', () => {
 
     it("should keep the screens board's view apart from Statenet's", async () => {
         // Arrange
-        const views = new EditorViews(new PgEditorViews(test.db));
+        const views = new EditorViews(new StateEditorViews(new MemoryEdgeRecords()));
 
         // Act
         await views.keep(U1, 'app-1', 'statenet', { x: 1, y: 2, zoom: 1 });

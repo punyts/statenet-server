@@ -1,4 +1,5 @@
-import { homeOfPage } from '@punyts/statenet/edge';
+import { homeOfPage, remove, set } from '@punyts/statenet/edge';
+import type { JsonValue } from '@punyts/state-sync';
 import { txInstances } from '../testing/txInstances.js';
 import { randomUUID } from 'node:crypto';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
@@ -6,8 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { startPgEdge } from '../backend.js';
-import type { RunningPgEdge } from '../backend.js';
+import { accountOf, editAccount, setMember, startTestEdge } from '../testing/edge.js';
+import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const noBrowser: PreviewBrowser = {
@@ -38,7 +39,7 @@ const listOf = (data: PageData, path: string): Array<Record<string, unknown>> =>
 
 describe('The org settings pages', () => {
     let database: TestDatabase;
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
     let alice: string;
     let bob: string;
     let aliceId: string;
@@ -83,12 +84,12 @@ describe('The org settings pages', () => {
 
     beforeAll(async () => {
         database = await edgeTestDatabase();
-        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser });
         alice = await signIn('alice');
         bob = await signIn('bob');
         aliceId = (await magnetic.sessions.find(alice.split('=')[1]))?.userId as string;
         bobId = (await magnetic.sessions.find(bob.split('=')[1]))?.userId as string;
-        await magnetic.database.query("UPDATE app_user SET email = 'bob@acme.test', email_verified = true WHERE id = $1", [bobId]);
+        await editAccount(magnetic, bobId, { email: 'bob@acme.test', emailVerified: true });
     });
 
     afterAll(async () => {
@@ -178,8 +179,8 @@ describe('The org settings pages', () => {
         expect(joined.status).toBe(200);
         expect(await nextOf(joined)).toBe(`/settings/orgs/${orgId}`);
         expect(session).toBeDefined();
-        const user = (await magnetic.database.query<{ name: string; email: string; email_verified: boolean }>('SELECT name, email, email_verified FROM app_user WHERE id = $1', [session?.userId])).rows[0];
-        expect(user).toEqual({ name: 'Cleo Park', email: 'cleo@acme.test', email_verified: true });
+        const user = await accountOf(magnetic, session?.userId as string);
+        expect(user).toMatchObject({ name: 'Cleo Park', email: 'cleo@acme.test', emailVerified: true });
         expect(await magnetic.orgs.role(orgId, session?.userId as string)).toBe('member');
         expect(again.status).toBe(404);
     });
@@ -256,7 +257,7 @@ describe('The org settings pages', () => {
 
     it('should give an app to a group, and close the view of someone taken out of the group', async () => {
         // Arrange
-        await magnetic.database.query("UPDATE org_member SET role = 'member' WHERE org_id = $1 AND user_id = $2", [orgId, bobId]);
+        await setMember(magnetic, orgId, bobId, 'member');
         const made = await fetch(`${magnetic.origin}/orgs/${orgId}/apps`, { method: 'POST', headers: { Cookie: alice, Origin: magnetic.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Stock' }) });
         const appId = ((await made.json()) as { id: string }).id;
         await post(`/settings/orgs/${orgId}`, alice, { do: 'makeGroup', name: 'Warehouse' });
@@ -312,7 +313,7 @@ describe('The org settings pages', () => {
 
     it("should show admins the org's policies, domains, sign-in and spend, change them from the page, and keep sign-in rules to owners", async () => {
         // Arrange
-        await magnetic.database.query("UPDATE org_member SET role = 'admin' WHERE org_id = $1 AND user_id = $2", [orgId, bobId]);
+        await setMember(magnetic, orgId, bobId, 'admin');
         await magnetic.policies.set(aliceId, orgId, { requireSso: true });
 
         // Act
@@ -348,7 +349,7 @@ describe('The org settings pages', () => {
         expect(after['$.data.org']).toMatchObject({ agentModels: ['claude-haiku-5-5'], retentionDays: '90' });
         expect(listOf(after, '$.data.domains')).toEqual([expect.objectContaining({ domain: 'acme.test', verified: false, record: expect.stringContaining('_magnetic-challenge.acme.test') as unknown })]);
         await magnetic.policies.set(aliceId, orgId, { requireSso: null, externalLinks: null, connections: null, agentWeb: null, agentModels: null, retentionDays: null });
-        await magnetic.database.query("UPDATE org_member SET role = 'member' WHERE org_id = $1 AND user_id = $2", [orgId, bobId]);
+        await setMember(magnetic, orgId, bobId, 'member');
     });
 
     it("should keep the agent's web tools on by default, and save the org's web switch and its sites from the policy form, refusing a bad host name", async () => {
@@ -385,10 +386,7 @@ describe('The org settings pages', () => {
     it("should take an internationalised site in its ASCII form, and keep the org's web tools narrowed or off when a stored site is not a host name", async () => {
         // Arrange
         const write = (domains: unknown[]): Promise<unknown> =>
-            magnetic.database.query(
-                `INSERT INTO org_policy (org_id, policy, updated_at) VALUES ($1, $2, now()) ON CONFLICT (org_id) DO UPDATE SET policy = EXCLUDED.policy, updated_at = now()`,
-                [orgId, JSON.stringify({ agentWebDomains: domains })]
-            );
+            magnetic.records.change(orgId, () => ({ writes: [set({ agentWebDomains: domains, updatedAt: new Date().toISOString() } as JsonValue, 'policy')], result: undefined }));
 
         // Act
         const idn = await post(`/settings/orgs/${orgId}`, alice, { do: 'policy', connections: 'true', agentWeb: 'true', agentWebDomains: 'пример.рф\nxn--80ak6aa92e.xn--p1ai', retentionDays: '', monthlyBudget: '' });
@@ -404,7 +402,7 @@ describe('The org settings pages', () => {
         expect(partly).toMatchObject({ agentWeb: true, agentWebDomains: ['docs.example.com'] });
         expect(none.agentWeb).toBe(false);
         expect(none.agentWebDomains).toBeUndefined();
-        await magnetic.database.query('DELETE FROM org_policy WHERE org_id = $1', [orgId]);
+        await magnetic.records.change(orgId, () => ({ writes: [remove('policy')], result: undefined }));
     });
 
     it('should let a member leave the org from its page', async () => {

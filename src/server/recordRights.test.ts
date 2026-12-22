@@ -5,8 +5,8 @@ import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { StateGrants } from '@punyts/statenet/edge';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { startPgEdge } from '../backend.js';
-import type { RunningPgEdge } from '../backend.js';
+import { editAccount, startTestEdge } from '../testing/edge.js';
+import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const noBrowser: PreviewBrowser = {
@@ -32,7 +32,7 @@ async function tool(tools: readonly UiToolDefinition[], name: string, args: Reco
 
 describe('Record and field rights of people using your apps (docs/design/statenet-record-field-rights.md)', () => {
     let database: TestDatabase;
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
     let grants: StateGrants;
     let alice: string;
     let aliceId: string;
@@ -78,12 +78,12 @@ describe('Record and field rights of people using your apps (docs/design/statene
 
     beforeAll(async () => {
         database = await edgeTestDatabase();
-        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, secretKey: 'a test secret key of some length' });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, secretKey: 'a test secret key of some length' });
         grants = magnetic.stateGrants as StateGrants;
         alice = await signIn('alice');
         aliceId = await idOf(alice);
         bobId = await idOf(await signIn('bob'));
-        await database.db.query('UPDATE app_user SET email = $2, email_verified = true WHERE id = $1', [bobId, 'bob@example.test']);
+        await editAccount(magnetic, bobId, { email: 'bob@example.test', emailVerified: true });
         const tools = magnetic.toolsOf(await magnetic.workspaces.get(aliceId));
         await tool(tools, 'ui_model_write', { model: 'item', operations: [{ op: 'set', field: 'name', type: 'string', required: true }, { op: 'set', field: 'price', type: 'number' }] });
         await tool(tools, 'ui_data_write', { dataset: 'menu', model: 'item', operations: [{ op: 'set', path: 'tea', value: { name: 'Tea', price: 3 } }] });

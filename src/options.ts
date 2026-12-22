@@ -4,8 +4,8 @@ import type { AgentWeb } from '@punyts/statenet/edge';
 import { parseCategories } from '@punyts/statenet/edge';
 
 export interface CliOptions {
-    /** The command: run the server (default), apply the migrations, or import a file data folder */
-    command: 'serve' | 'migrate' | 'import' | 'reindex' | 'seed-embeddings' | 'relay-certificate' | 'feedback' | 'aggregate';
+    /** The command: run the server (default), apply the migrations, or another below */
+    command: 'serve' | 'migrate' | 'reindex' | 'seed-embeddings' | 'relay-certificate' | 'feedback' | 'aggregate';
     /** What makes the vectors of semantic search: the local CPU model, word hashing (no model), or nothing */
     embedding: 'local' | 'hash' | 'off';
     /** Where the local model is kept; it is downloaded there on first use */
@@ -99,8 +99,6 @@ Usage: statenet-server [command] [options]
 Commands:
   serve                  Run the server (the default)
   migrate                Apply the database migrations, then exit
-  import                 Copy a file data folder of an earlier Magnetic (--data-dir) into the
-                         database, then exit. A workspace already in the database is skipped
   reindex                Queue every part, chat and embedded record field to be embedded again with the current model, embed
                          them, then exit (after changing --embedding)
   seed-embeddings        Embed the seeds' parts and records in a database the seeds are installed in, with the
@@ -126,8 +124,8 @@ Options:
   --product <dir>        The product to serve: a folder with its system seed (seed/) and that seed's vectors
                          (seed.embeddings.json), such as Magnetic's (env EDGE_PRODUCT; needed to serve)
   --data-dir <dir>       Where the server keeps its own files: the secret key it makes without
-                         EDGE_SECRET_KEY, and the local network's certificates (tls/). For import:
-                         the data folder of an earlier, file-based Magnetic (env EDGE_DATA_DIR, default ./data)
+                         EDGE_SECRET_KEY, and the local network's certificates (tls/) (env EDGE_DATA_DIR,
+                         default ./data)
   --port <number>        Port of the pages and sockets (env EDGE_PORT, default ${DEFAULT_PORT})
   --runtime-port <n>     Port of the runtime origin that serves the app frame
                          (env EDGE_RUNTIME_PORT, default the next port)
@@ -403,7 +401,7 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     let report = parseCategories(env['PUNYTS_REPORT'] ?? '');
 
     let first = 0;
-    if (argv[0] === 'serve' || argv[0] === 'migrate' || argv[0] === 'import' || argv[0] === 'reindex' || argv[0] === 'seed-embeddings' || argv[0] === 'relay-certificate' || argv[0] === 'feedback' || argv[0] === 'aggregate') {
+    if (argv[0] === 'serve' || argv[0] === 'migrate' || argv[0] === 'reindex' || argv[0] === 'seed-embeddings' || argv[0] === 'relay-certificate' || argv[0] === 'feedback' || argv[0] === 'aggregate') {
         command = argv[0];
         first = 1;
     }

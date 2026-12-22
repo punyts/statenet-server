@@ -6,9 +6,10 @@ import type { MockOidcProvider } from '@punyts/statenet/edge/testing';
 import { startMockSamlProvider } from '@punyts/statenet/edge/testing';
 import type { MockSamlProvider, MockSamlTamper } from '@punyts/statenet/edge/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { SSO_REQUIRED } from '@punyts/statenet/edge';
-import { startPgEdge } from '../backend.js';
-import type { RunningPgEdge } from '../backend.js';
+import { recordAt, set, SSO_REQUIRED } from '@punyts/statenet/edge';
+import type { JsonValue } from '@punyts/state-sync';
+import { accountOf, identitiesOf, setMember, startTestEdge } from '../testing/edge.js';
+import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const noBrowser: PreviewBrowser = {
@@ -42,7 +43,7 @@ const PROVIDER_ORIGIN = 'https://idp.elsewhere.test';
 
 describe('SAML sign-in per org', () => {
     let database: TestDatabase;
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
     let idp: MockSamlProvider;
     let publicProvider: MockOidcProvider;
     let orgOidc: MockOidcProvider;
@@ -87,7 +88,7 @@ describe('SAML sign-in per org', () => {
         idp = await startMockSamlProvider();
         publicProvider = await startMockOidcProvider();
         orgOidc = await startMockOidcProvider();
-        magnetic = await startPgEdge({
+        magnetic = await startTestEdge({
             systemSeed: TEST_SYSTEM_SEED,
             database: database.db,
             host: '127.0.0.1',
@@ -106,7 +107,7 @@ describe('SAML sign-in per org', () => {
         aliceId = (await magnetic.sessions.find(alice.split('=')[1]))?.userId as string;
         const bobId = (await magnetic.sessions.find(bob.split('=')[1]))?.userId as string;
         orgId = (await magnetic.orgs.create(aliceId, { name: 'Acme', slug: 'acme' })).id;
-        await magnetic.database.query("INSERT INTO org_member (org_id, user_id, role) VALUES ($1, $2, 'admin')", [orgId, bobId]);
+        await setMember(magnetic, orgId, bobId, 'admin');
         const added = (await (await json(`/orgs/${orgId}/domains`, alice, 'POST', { domain: 'acme.test' })).json()) as { recordName: string; recordValue: string };
         dns.set(added.recordName, [[added.recordValue]]);
         await json(`/orgs/${orgId}/domains/acme.test/verify`, alice, 'POST');
@@ -166,10 +167,10 @@ describe('SAML sign-in per org', () => {
         expect(done.status).toBe(303);
         expect(grace).toBeDefined();
         expect(await magnetic.orgs.role(orgId, grace as string)).toBe('member');
-        expect((await magnetic.database.query('SELECT provider, subject, org_id FROM identity WHERE user_id = $1', [grace])).rows).toEqual([{ provider: `org:${orgId}:saml`, subject: 'grace-1', org_id: orgId }]);
-        expect((await magnetic.database.query('SELECT name, email, email_verified FROM app_user WHERE id = $1', [grace])).rows[0]).toEqual({ name: 'Grace Hopper', email: 'grace@acme.test', email_verified: true });
+        expect(await identitiesOf(magnetic, grace as string)).toEqual([{ provider: `org:${orgId}:saml`, subject: 'grace-1', orgId }]);
+        expect(await accountOf(magnetic, grace as string)).toMatchObject({ name: 'Grace Hopper', email: 'grace@acme.test', emailVerified: true });
         expect((await samlSignIn('grace@acme.test')).done?.status).toBe(303);
-        expect((await magnetic.database.query('SELECT count(*)::int AS n FROM identity WHERE user_id = $1', [grace])).rows[0]).toEqual({ n: 1 });
+        expect(await identitiesOf(magnetic, grace as string)).toHaveLength(1);
     });
 
     it('should refuse an unsigned, expired, wrong-audience or wrongly signed assertion, or one from another issuer', async () => {
@@ -187,7 +188,7 @@ describe('SAML sign-in per org', () => {
             expect(cookiesOf(answered).has('statenet_session')).toBe(false);
             expect(cookiesOf(answered).has('statenet_signin')).toBe(false);
         }
-        expect((await magnetic.database.query("SELECT count(*)::int AS n FROM identity WHERE subject = 'mallory-1'")).rows[0]).toEqual({ n: 0 });
+        expect(await magnetic.records.find('identity', `org:${orgId}:saml\nmallory-1`)).toEqual([]);
     });
 
     it('should take an answer once, and finish a sign-in only in the browser that started it', async () => {
@@ -267,16 +268,18 @@ describe('SAML sign-in per org', () => {
 
     it('should read the metadata URL again daily, taking a new certificate, and keep the last good copy when it fails', async () => {
         // Arrange
-        const stale = "UPDATE org_saml SET fetched_at = now() - interval '25 hours' WHERE org_id = $1";
+        /** The metadata as last read 25 hours ago */
+        const stale = (): Promise<void> =>
+            magnetic.records.change(orgId, (records) => ({ writes: [set({ ...(recordAt(records, 'saml') as Record<string, JsonValue>), fetchedAt: new Date(Date.now() - 25 * 3_600_000).toISOString() }, 'saml')], result: undefined }));
         idp.rotate();
-        await magnetic.database.query(stale, [orgId]);
+        await stale();
 
         // Act
         const notDue = await magnetic.saml.refreshDue().then(async (first) => ({ first, second: await magnetic.saml.refreshDue() }));
         idp.person = { nameId: 'lena-1', attributes: { email: 'lena@acme.test' } };
         const afterRotate = await samlSignIn('lena@acme.test');
         idp.failing = true;
-        await magnetic.database.query(stale, [orgId]);
+        await stale();
         const failed = await magnetic.saml.refreshDue();
         idp.failing = false;
         const shown = (await (await json(`/orgs/${orgId}/saml`, alice, 'GET')).json()) as { provider: { fetchError?: string } };

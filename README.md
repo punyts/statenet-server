@@ -31,7 +31,7 @@ What it builds on:
 
 ## The command
 
-`statenet-server [serve|migrate|import|reindex|seed-embeddings|feedback|aggregate|relay-certificate]`;
+`statenet-server [serve|migrate|reindex|seed-embeddings|feedback|aggregate|relay-certificate]`;
 `statenet-server --help` lists every option. `serve` needs `--product <dir>` (`EDGE_PRODUCT`).
 Its environment variables are `EDGE_*`, such as `EDGE_DATABASE_URL`, `EDGE_SECRET_KEY`, `EDGE_PUBLIC_ORIGIN`;
 `EDGE_MAIL_SERVICE` names the service in the emails and is needed with `EDGE_MAIL_FROM`. The service's name, the

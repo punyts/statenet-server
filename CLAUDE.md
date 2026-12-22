@@ -4,7 +4,7 @@ A statenet provider: the browser edge of the statenet composed over Postgres, an
 serves a product, the folder `--product` names (`seed/`, the system seed, and `seed.embeddings.json`); Magnetic is
 `../magnetic`. This folder is its own git repo (`punyts/statenet-server`) inside the punyts workspace; read
 `../CLAUDE.md` first. The edge's routes, pages and agent service are statenet's (`../statenet/src/edge/`); its stores
-are statenet-pg's (`../statenet-pg/src/edge/`); StateUI's workspace tables, embeddings and search are stateui-pg's
+are statenet's records stores (`../statenet/src/edge/records/`) over statenet-pg's storage; StateUI's workspace tables, embeddings and search are stateui-pg's
 (`../stateui-pg/src/`). This package composes them (`src/backend.ts`) and runs them (`src/cli.ts`). Design docs:
 `../docs/design/statenet-server.md`, `statenet-seed.md` (stage 5), `magnetic-v1.md`, `magnetic-postgres.md`,
 `magnetic-hosting.md`, `magnetic-m8.md`, `agent-use.md`.
@@ -44,11 +44,11 @@ local database volume. No one has agent use for their own apps until they buy it
   `npm run system:build`), served by statenet's `src/edge/pages/SeedPages.ts` and `src/edge/http/appPage.ts`; a person's editor is
   `PersonPages`. The editor's page scripts and their contracts are `src/edge/http/` and `src/edge/pages/contracts.ts`.
 - Text: statenet's `src/edge/http/text.ts` has `EN` and `DE`/`FR`/`ES` typed against it. Admin pages are English only.
-- Database: the edge's tables are statenet-pg's `edge-migrations/`; StateUI's workspace tables (parts, embeddings,
+- Database: the edge's data is records in state (`../docs/design/edge-state.md`), never a new table; what stays a table
+  is statenet-pg's `migrations/`; StateUI's workspace tables (parts, embeddings,
   preview errors, dataset settings) are stateui-pg's `migrations/`. `ALL_MIGRATIONS` (`src/storage/db.ts`) runs them
   in order. Only the workspace tables have row-level security; a new workspace-scoped table copies that policy and is
-  queried through `db.transaction(…, { workspaceIds })`. While there are no users a schema change edits the baseline
-  and the database is reset.
+  queried through `db.transaction(…, { workspaceIds })`. A schema change is a new numbered migration.
 - Generate UUIDs in code (`randomUUID()`), not in SQL. Logging goes through the reporter; never log secrets, prompts
   or provider response bodies.
 - The logo is statenet's `src/edge/http/logo.ts`; its art is magnetic's `brand/`. The service's name, the

@@ -10,7 +10,7 @@ describe('parseOptions', () => {
         // Assert
         expect(fromEnv).toMatchObject({ command: 'serve', databaseUrl: 'postgres://env/db' });
         expect(fromFlag).toMatchObject({ command: 'migrate', databaseUrl: 'postgres://flag/db' });
-        expect(parseOptions(['import', '--data-dir', 'old'], {})).toMatchObject({ command: 'import', dataDir: 'old', databaseUrl: undefined });
+        expect(parseOptions(['reindex', '--data-dir', 'old'], {})).toMatchObject({ command: 'reindex', dataDir: 'old', databaseUrl: undefined });
         expect(parseOptions(['seed-embeddings', '--embedding', 'local'], {})).toMatchObject({ command: 'seed-embeddings', embedding: 'local' });
     });
 

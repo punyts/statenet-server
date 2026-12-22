@@ -14,28 +14,29 @@ import {
     AdminList,
     AgentTokens,
     Budgets,
-    Chats,
     Connections,
     Credits,
-    PackLicences,
-    databaseExclusive,
     DeviceLinks,
     Feedback,
     Grants,
     OrgDomains,
+    OrgLifecycle,
     OrgPolicies,
     Orgs,
     OrgSaml,
     OrgScim,
     OrgSso,
-    OwnerKeys,
+    PackLicences,
     SamlSignIn,
     ScimDirectory,
     Sessions,
     ShareAnswers,
     SignInRules,
     Stamps
-} from '@punyts/statenet-pg/edge';
+} from '@punyts/statenet/edge';
+import { Chats, databaseExclusive, OwnerKeys, pgCarryOver, pgRetentionRows, pgWorkspaceRows } from '@punyts/statenet-pg/edge';
+import { PgEdgeRecordStorage } from '@punyts/statenet-pg';
+import { STATEUI_WORKSPACE_EXPORTS, STATEUI_WORKSPACE_TABLES } from '@punyts/stateui-pg';
 import { CatalogEmbeddings, EMBEDDING_SOURCES, EmbeddingIndex, KnowledgeIndex, knowledgeTool, listenToPartChanges, RecordSimilarity, Search, SIMILAR_PROCEDURE, similarProcedure, similarTool, workspaceSaves } from '@punyts/stateui-pg';
 import type { Embedder, KnowledgeChunk, KnowledgeCorpus } from '@punyts/stateui-pg';
 import { pgEdgeStores } from './edgeStores.js';
@@ -130,39 +131,44 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
             await ensureSystemOwners(db);
         },
         stores: (context): EdgeStores => {
-            const orgs = new Orgs(db);
-            const policies = new OrgPolicies(db, context.models, context.removeState);
-            const domains = new OrgDomains(db, orgs, context.resolveTxt);
-            const scimDirectory = new ScimDirectory(db, domains);
+            const { records, numbers } = context;
+            const access = pgEdgeStores(db, records, numbers);
+            const { permissions } = access;
+            const orgs = new Orgs(records, permissions);
+            const policies = new OrgPolicies(records, context.models, context.removeState, pgRetentionRows(db));
+            const domains = new OrgDomains(records, orgs, context.resolveTxt);
+            const scimDirectory = new ScimDirectory(records, domains, permissions);
             return {
-                ...pgEdgeStores(db),
-                accounts: new Accounts(db),
-                sessions: new Sessions(db),
-                deviceLinks: new DeviceLinks(db),
-                agentTokens: new AgentTokens(db),
-                admins: new AdminList(db, context.admins),
-                admin: new Admin(db),
-                feedback: new Feedback(db),
-                credits: new Credits(db),
-                packLicences: new PackLicences(db),
-                budgets: new Budgets(db, context.budgets),
+                ...access,
+                accounts: new Accounts(records),
+                sessions: new Sessions(records),
+                deviceLinks: new DeviceLinks(records),
+                agentTokens: new AgentTokens(records),
+                admins: new AdminList(records, context.admins),
+                admin: new Admin(records),
+                feedback: new Feedback(records),
+                credits: new Credits(records),
+                packLicences: new PackLicences(records),
+                budgets: new Budgets(records, context.budgets),
                 chats: new Chats(db, { embed }),
                 keys: new OwnerKeys(db, context.box),
-                stamps: new Stamps(db),
-                grants: new Grants(db),
-                shareAnswers: new ShareAnswers(db),
-                connections: new Connections(db, context.box, context.connectionGuard),
+                stamps: new Stamps(records),
+                grants: new Grants(records, numbers),
+                shareAnswers: new ShareAnswers(records, permissions),
+                connections: new Connections(records, context.box, context.connectionGuard),
                 orgs,
                 domains,
                 policies,
-                sso: new OrgSso(db, orgs, context.box),
-                saml: new OrgSaml(db, orgs),
-                samlSignIn: new SamlSignIn(db, context.origin),
-                scim: new OrgScim(db, orgs),
+                sso: new OrgSso(records, orgs, context.box),
+                saml: new OrgSaml(records, orgs),
+                samlSignIn: new SamlSignIn(records, context.origin),
+                scim: new OrgScim(records, orgs),
                 scimDirectory,
-                signInRules: new SignInRules(db, domains, policies, scimDirectory)
+                signInRules: new SignInRules(records, domains, policies, scimDirectory),
+                lifecycle: new OrgLifecycle(records, permissions, pgWorkspaceRows(db, { workspaceTables: STATEUI_WORKSPACE_TABLES, workspaceExports: STATEUI_WORKSPACE_EXPORTS }))
             };
         },
+        records: new PgEdgeRecordStorage(db),
         exclusive,
         owners: new PgOwnerStore(db),
         node: {
@@ -240,7 +246,9 @@ export async function startPgEdge(options: PgEdgeOptions): Promise<RunningPgEdge
         report: (message, fields) => options.report.info(message, fields)
     });
     try {
-        return { ...(await startEdge({ ...edge, backend })), database, index: backend.embeddings?.index, similarity: backend.embeddings?.similarity };
+        // The old edge tables' rows, copied into the records once (docs/design/edge-state.md)
+        const carryOver = await pgCarryOver(database);
+        return { ...(await startEdge({ ...edge, backend: carryOver === undefined ? backend : { ...backend, carryOver } })), database, index: backend.embeddings?.index, similarity: backend.embeddings?.similarity };
     } catch (error) {
         // A start that failed leaves no browser or embedding worker running
         await backend.embeddings?.index.stop().catch(() => undefined);

@@ -8,9 +8,9 @@ import { edgeTestDatabase } from '../testing/testDb.js';
 import { giveCredit } from '../testing/credit.js';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { ORG_BUDGET_SPENT, ORG_NO_AGENT } from '@punyts/statenet/edge';
-import { SSO_REQUIRED } from '@punyts/statenet/edge';
-import { startPgEdge } from '../backend.js';
-import type { RunningPgEdge } from '../backend.js';
+import { collection, SSO_REQUIRED, SYSTEM_RECORDS } from '@punyts/statenet/edge';
+import { accountOf, identitiesOf, setMember, startTestEdge } from '../testing/edge.js';
+import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const noBrowser: PreviewBrowser = {
@@ -56,7 +56,7 @@ function cookiesOf(response: Response): Map<string, string> {
 
 describe('Enterprise controls', () => {
     let database: TestDatabase;
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
     /** A provider the server offers everyone, like LinkedIn */
     let publicProvider: MockOidcProvider;
     /** The org's own provider, like its Okta */
@@ -103,7 +103,7 @@ describe('Enterprise controls', () => {
         database = await edgeTestDatabase();
         publicProvider = await startMockOidcProvider();
         orgProvider = await startMockOidcProvider();
-        magnetic = await startPgEdge({
+        magnetic = await startTestEdge({
             systemSeed: TEST_SYSTEM_SEED,
             database: database.db,
             host: '127.0.0.1',
@@ -125,7 +125,7 @@ describe('Enterprise controls', () => {
         const org = await magnetic.orgs.create(aliceId, { name: 'Acme', slug: 'acme' });
         orgId = org.id;
         workspaceId = org.workspaceId;
-        await magnetic.database.query("INSERT INTO org_member (org_id, user_id, role) VALUES ($1, $2, 'admin')", [orgId, bobId]);
+        await setMember(magnetic, orgId, bobId, 'admin');
     }, 60_000);
 
     afterAll(async () => {
@@ -205,19 +205,19 @@ describe('Enterprise controls', () => {
         expect(sso.status).toBe(200);
         expect(ssoByAdmin.status).toBe(403);
         expect(shown).toEqual({ available: true, redirectUri: `${magnetic.origin}/auth/sso/callback`, provider: { issuer: orgProvider.issuer, clientId: orgProvider.clientId, enabled: true } });
-        expect(JSON.stringify(await magnetic.database.query('SELECT client_secret FROM org_sso'))).not.toContain(orgProvider.clientSecret);
+        expect(JSON.stringify(await magnetic.records.read(orgId))).not.toContain(orgProvider.clientSecret);
         expect(refused.status).toBe(400);
         expect(await refused.text()).toContain(SSO_REQUIRED.slice(0, 40));
         expect(work.started.status).toBe(303);
         expect(work.done?.status).toBe(303);
         const grace = await userIdOf(work.done as Response);
         expect(await magnetic.orgs.role(orgId, grace)).toBe('member');
-        expect((await magnetic.database.query('SELECT provider, org_id FROM identity WHERE user_id = $1', [grace])).rows).toEqual([{ provider: `org:${orgId}`, org_id: orgId }]);
-        expect((await magnetic.database.query('SELECT email_verified FROM app_user WHERE id = $1', [grace])).rows[0]).toEqual({ email_verified: true });
+        expect((await identitiesOf(magnetic, grace)).map(({ provider, orgId: of }) => ({ provider, orgId: of }))).toEqual([{ provider: `org:${orgId}`, orgId }]);
+        expect((await accountOf(magnetic, grace))?.emailVerified).toBe(true);
         expect(unknownDomain.started.status).toBe(404);
         // The org's provider vouches only for its own domains: an email elsewhere is kept, unverified
         const mallory = await userIdOf(outsider.done as Response);
-        expect((await magnetic.database.query('SELECT email_verified FROM app_user WHERE id = $1', [mallory])).rows[0]).toEqual({ email_verified: false });
+        expect((await accountOf(magnetic, mallory))?.emailVerified).toBe(false);
         expect(signInPage).toContain('Sign in with your email');
         await magnetic.policies.set(aliceId, orgId, { requireSso: false, autoJoin: false });
     });
@@ -254,7 +254,7 @@ describe('Enterprise controls', () => {
         const own = await fetch(`${magnetic.origin}/new`, { method: 'POST', headers: { Cookie: alice, Origin: magnetic.origin, Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=mine' });
         const ownId = ((await own.json()) as { id: string }).id;
         await magnetic.policies.set(aliceId, orgId, { monthlyBudget: 0.5, agentModels: ['claude-haiku-5-5'] });
-        await giveCredit(magnetic.database, aliceId, 5);
+        await giveCredit(magnetic, aliceId, 5);
         const turn = (id: string, model?: string): Promise<Response> => json(`/edit/${id}/turns`, alice, 'POST', { text: 'Add a title', ...(model !== undefined && { model }) });
 
         // Act
@@ -294,11 +294,6 @@ describe('Enterprise controls', () => {
         expect((await magnetic.access.visibleApps(bobId, bobId)).get(madeId)).toBe('manage');
     });
 
-    it('should never let an audit event be changed or deleted', async () => {
-        await expect(magnetic.database.query("UPDATE audit_event SET action = 'nothing' WHERE org_id = $1", [orgId])).rejects.toThrow(/append only/);
-        await expect(magnetic.database.query('DELETE FROM audit_event WHERE org_id = $1', [orgId])).rejects.toThrow(/append only/);
-    });
-
     it('should drop old chats and the old state of people who left, once the org keeps data for a set time', async () => {
         // Arrange
         const appId = '00000000-0000-4000-8000-000000000001';
@@ -334,7 +329,10 @@ describe('Enterprise controls', () => {
         const wrong = await json(`/orgs/${orgId}`, alice, 'DELETE', { confirm: 'nope' });
         const deleted = await json(`/orgs/${orgId}`, alice, 'DELETE', { confirm: 'acme' });
         const parts = await magnetic.database.transaction(async (tx) => (await tx.query('SELECT count(*)::int AS n FROM part WHERE workspace_id = $1', [workspaceId])).rows[0], { workspaceIds: [workspaceId] });
-        const trail = (await magnetic.database.query('SELECT action FROM audit_event WHERE org_id = $1 ORDER BY id DESC LIMIT 1', [orgId])).rows[0];
+        const trail = Object.entries(collection(await magnetic.records.read(SYSTEM_RECORDS), 'audit'))
+            .filter(([, event]) => event['targetId'] === orgId)
+            .sort(([a], [b]) => (a < b ? 1 : -1))
+            .map(([, event]) => ({ action: event['action'] }))[0];
 
         // Assert
         expect(byAdmin.status).toBe(403);

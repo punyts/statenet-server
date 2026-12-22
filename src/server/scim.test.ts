@@ -6,9 +6,9 @@ import { WebSocket } from 'ws';
 import { startMockOidcProvider } from '@punyts/statenet/edge/testing';
 import type { MockOidcProvider } from '@punyts/statenet/edge/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { SCIM_GROUP, SCIM_MEMBER, SCIM_NEEDS_DOMAIN } from '@punyts/statenet/edge';
-import { startPgEdge } from '../backend.js';
-import type { RunningPgEdge } from '../backend.js';
+import { collection, SCIM_GROUP, SCIM_MEMBER, SCIM_NEEDS_DOMAIN } from '@punyts/statenet/edge';
+import { setMember, startTestEdge } from '../testing/edge.js';
+import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const noBrowser: PreviewBrowser = {
@@ -70,7 +70,7 @@ const entraUser = (email: string, given: string): Record<string, unknown> => ({
 
 describe('SCIM provisioning per org', () => {
     let database: TestDatabase;
-    let magnetic: RunningPgEdge;
+    let magnetic: TestEdge;
     let provider: MockOidcProvider;
     const dns = new Map<string, string[][]>();
     let alice: string;
@@ -133,12 +133,15 @@ describe('SCIM provisioning per org', () => {
         JSON.parse(/<script type="application\/json" id="page-app-data">(.*?)<\/script>/s.exec(await (await get(`/settings/orgs/${org}`, cookie)).text())?.[1] as string) as Record<string, Record<string, unknown>>;
 
     const groupNames = async (userId: string): Promise<string[]> =>
-        (await magnetic.database.query<{ name: string }>('SELECT g.name FROM org_group g JOIN org_group_member gm ON gm.group_id = g.id WHERE g.org_id = $1 AND gm.user_id = $2 ORDER BY g.name', [orgId, userId])).rows.map((row) => row.name);
+        (await magnetic.orgs.groups(aliceId, orgId))
+            .filter((group) => group.members.includes(userId))
+            .map((group) => group.name)
+            .sort();
 
     beforeAll(async () => {
         database = await edgeTestDatabase();
         provider = await startMockOidcProvider();
-        magnetic = await startPgEdge({
+        magnetic = await startTestEdge({
             systemSeed: TEST_SYSTEM_SEED,
             database: database.db,
             host: '127.0.0.1',
@@ -157,7 +160,7 @@ describe('SCIM provisioning per org', () => {
         aliceId = (await magnetic.sessions.find(alice.split('=')[1]))?.userId as string;
         const bobId = (await magnetic.sessions.find(bob.split('=')[1]))?.userId as string;
         orgId = (await magnetic.orgs.create(aliceId, { name: 'Acme', slug: 'acme' })).id;
-        await magnetic.database.query("INSERT INTO org_member (org_id, user_id, role) VALUES ($1, $2, 'admin')", [orgId, bobId]);
+        await setMember(magnetic, orgId, bobId, 'admin');
         await verify(alice, orgId, 'acme.test');
     }, 60_000);
 
@@ -213,9 +216,9 @@ describe('SCIM provisioning per org', () => {
         const found = (await (await scim('GET', `/Users?filter=${encodeURIComponent('userName eq "JUDY@acme.test"')}&startIndex=1&count=100`)).json()) as { totalResults: number; Resources: Array<{ id: string }> };
         const none = (await (await scim('GET', `/Users?filter=${encodeURIComponent('userName eq "nobody@acme.test"')}`)).json()) as { totalResults: number };
         const group = (await (await scim('POST', '/Groups', { schemas: [GROUP], displayName: 'Field Ops', members: [{ value: judy.id, display: 'Judy Doe' }] })).json()) as { id: string; members: Array<{ value: string }> };
-        const heldMembers = (await magnetic.database.query('SELECT 1 FROM org_member WHERE org_id = $1 AND user_id IN (SELECT id FROM app_user WHERE email = $2)', [orgId, 'judy@acme.test'])).rows.length;
+        const heldMembers = (await magnetic.orgs.members(aliceId, orgId)).filter((member) => member.email === 'judy@acme.test').length;
         const { userId } = await signIn('judy@acme.test');
-        const audit = (await magnetic.database.query<{ action: string; detail: unknown }>('SELECT action, detail FROM audit_event WHERE org_id = $1', [orgId])).rows;
+        const audit = (await magnetic.orgs.auditLog(aliceId, orgId)).map((event) => ({ action: event['action'] as string, detail: event['detail'] }));
 
         // Assert
         expect(pushed.status).toBe(201);
@@ -236,7 +239,7 @@ describe('SCIM provisioning per org', () => {
     it('should link a person already in the org at once, and refuse their removal by an admin', async () => {
         // Arrange
         const kim = await signIn('kim@acme.test');
-        await magnetic.database.query("INSERT INTO org_member (org_id, user_id, role) VALUES ($1, $2, 'builder')", [orgId, kim.userId]);
+        await setMember(magnetic, orgId, kim.userId, 'builder');
 
         // Act
         const pushed = await scim('POST', '/Users', entraUser('kim@acme.test', 'Kim'));
@@ -279,7 +282,7 @@ describe('SCIM provisioning per org', () => {
         // Arrange
         const found = (await (await scim('GET', `/Users?filter=${encodeURIComponent('emails[type eq "work"].value eq "judy@acme.test"')}`)).json()) as { Resources: Array<{ id: string }> };
         const judyId = found.Resources[0]?.id as string;
-        const userId = (await magnetic.database.query<{ user_id: string }>('SELECT user_id FROM scim_user WHERE id = $1', [judyId])).rows[0]?.user_id as string;
+        const userId = collection(await magnetic.records.read(orgId), 'scimUsers')[judyId]?.['userId'] as string;
 
         // Act
         const entraOff = await patch(`/Users/${judyId}`, [{ op: 'Replace', path: 'active', value: 'False' }]);
@@ -357,9 +360,10 @@ describe('SCIM provisioning per org', () => {
         const byMember = (await (await scim('GET', `/Groups?filter=${encodeURIComponent(`members[value eq "${leeId}"]`)}`)).json()) as { totalResults: number };
         const adminAdd = await json(`/orgs/${orgId}/groups/${made.id}/members/${ann.userId}`, alice, 'POST');
         const handGroup = await scim('GET', `/Groups/${(await magnetic.orgs.groups(aliceId, orgId)).find((group) => group.name === 'Finance')?.id}`);
-        await magnetic.database.query("INSERT INTO permission (id, owner, pattern, subject, rights, kind, created_at) SELECT $1, o.owner_number, '$.apps.00000000-0000-4000-8000-000000000001', 'group:' || o.owner_number || '.' || $3, '{read}', 'access.use', now() FROM org o WHERE o.id = $2", [crypto.randomUUID(), orgId, made.id]);
+        const groupSubject = `group:${magnetic.owners.of(orgId)}.${made.id}`;
+        await magnetic.stores.permissions.make({ owner: magnetic.owners.of(orgId), pattern: '$.apps.00000000-0000-4000-8000-000000000001', subject: groupSubject, rights: ['read'], kind: 'access.use' });
         const deleted = await scim('DELETE', `/Groups/${made.id}`);
-        const access = (await magnetic.database.query("SELECT 1 FROM permission WHERE subject LIKE 'group:%.' || $1 AND revoked_at IS NULL", [made.id])).rows.length;
+        const access = (await magnetic.stores.permissions.held({ subject: groupSubject, live: true })).length;
 
         // Assert
         expect(clash.status).toBe(409);
@@ -444,13 +448,13 @@ describe('SCIM provisioning per org', () => {
         const newToken = await tokenOf(await change(orgId, alice, { do: 'scimToken' }));
         const oldToken = await scim('GET', '/Users');
         token = newToken;
-        const kimId = (await magnetic.database.query<{ id: string }>("SELECT id FROM app_user WHERE email = 'kim@acme.test'")).rows[0]?.id as string;
+        const kimId = (await magnetic.stores.accounts.byVerifiedEmail('kim@acme.test'))?.id as string;
 
         // Act
         const off = await change(orgId, alice, { do: 'scimOff' });
         const afterOff = await scim('GET', '/Users');
         const groups = await magnetic.orgs.groups(aliceId, orgId);
-        const heldRows = (await magnetic.database.query('SELECT 1 FROM scim_user WHERE org_id = $1', [orgId])).rows.length;
+        const heldRows = Object.keys(collection(await magnetic.records.read(orgId), 'scimUsers')).length;
         const page = await pageData(orgId, alice);
 
         // Assert

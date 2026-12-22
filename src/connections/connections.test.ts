@@ -1,11 +1,8 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { TestDatabase } from '@punyts/statenet-pg/testing';
-import { SecretBox } from '@punyts/statenet/edge';
-import { edgeTestDatabase } from '../testing/testDb.js';
-import { Connections } from '@punyts/statenet-pg/edge';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { Connections, MemoryEdgeRecords, SecretBox } from '@punyts/statenet/edge';
 import { CallRefused, checkUrl, guardedCall, isBlockedAddress } from '@punyts/statenet/edge';
 import { CallLimits, httpEffect, urlOf } from '@punyts/statenet/edge';
 import { connectionFacts } from '@punyts/statenet/edge';
@@ -76,21 +73,17 @@ describe('The guard on outgoing calls', () => {
 });
 
 describe('Connections and the http effect', () => {
-    let test: TestDatabase;
+    let records: MemoryEdgeRecords;
     let connections: Connections;
     const reports: Record<string, unknown>[] = [];
     const effect = (limits = new CallLimits()) => httpEffect({ connections, workspaceId: WORKSPACE, appId: 'app-1', limits, report: (_message, fields) => reports.push(fields), guard: LOCAL });
     const signal = new AbortController().signal;
 
-    beforeEach(async () => {
-        test = await edgeTestDatabase();
-        connections = new Connections(test.db, new SecretBox('a-test-secret-key-of-length'), LOCAL);
+    beforeEach(() => {
+        records = new MemoryEdgeRecords();
+        connections = new Connections(records, new SecretBox('a-test-secret-key-of-length'), LOCAL);
         seen.length = 0;
         reports.length = 0;
-    });
-
-    afterEach(async () => {
-        await test.drop();
     });
 
     it('should call an endpoint with its params and key, and give the records at its path', async () => {
@@ -109,8 +102,8 @@ describe('Connections and the http effect', () => {
         // The page sees whether the key is set, never the key
         expect(JSON.stringify(await connections.list(WORKSPACE))).not.toContain('k-123');
         expect((await connections.get(WORKSPACE, 'weather'))?.keySet).toBe(true);
-        // The key is sealed in the database
-        expect(JSON.stringify((await test.db.query('SELECT secrets FROM connection')).rows)).not.toContain('k-123');
+        // The key is sealed in the workspace's records
+        expect(JSON.stringify(await records.read(WORKSPACE))).not.toContain('k-123');
     });
 
     it('should get a client-credentials token once and use it while it lasts', async () => {
@@ -167,7 +160,7 @@ describe('Connections and the http effect', () => {
     });
 
     it('should refuse what is not a connection: a bad name, a non-https base URL, a path with a query or dot segments', async () => {
-        const strict = new Connections(test.db, new SecretBox('a-test-secret-key-of-length'));
+        const strict = new Connections(records, new SecretBox('a-test-secret-key-of-length'));
         await expect(strict.create(WORKSPACE, USER, { name: 'Bad Name', baseUrl: 'https://api.example.com', auth: { kind: 'none' } })).rejects.toThrow('lower-case');
         await expect(strict.create(WORKSPACE, USER, { name: 'plain', baseUrl: 'http://api.example.com', auth: { kind: 'none' } })).rejects.toThrow('https');
         await expect(strict.create(WORKSPACE, USER, { name: 'meta', baseUrl: 'https://169.254.169.254', auth: { kind: 'none' } })).rejects.toThrow('public internet');
