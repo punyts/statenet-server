@@ -172,7 +172,7 @@ describe("The editor's inspector routes", () => {
         expect(Object.keys((stage.children['inspector'] as Node).children['tabs']!.children)).toEqual(['properties', 'style', 'events', 'data']);
         const library = stage.children['library'] as Node & { component: string; body: Node & { children: Record<string, Node & Record<string, unknown>> } };
         expect(library.component).toBe('modal');
-        expect(Object.keys(library.body.children['layer']!['options'] as object)).toEqual(['components', 'screens', 'themes', 'data', 'logic']);
+        expect(Object.keys(library.body.children['layer']!['options'] as object)).toEqual(['components', 'assets', 'screens', 'themes', 'data', 'logic']);
         expect(library.body.children['cards']).toMatchObject({ component: 'recordGrid', row: { component: 'card', draggable: true, media: { children: { icon: { component: 'icon', '<-name': '$row.icon' } } } } });
         expect(typeof body.icons).toBe('object');
         // The editor's own icons come with its document, not with the icon set
