@@ -63,6 +63,8 @@ describe('the carry-over of the edge tables', () => {
         await test.db.query("INSERT INTO feedback (id, user_id, kind, text) VALUES ($1, $2, 'feature', 'More colour')", [FEEDBACK, ANA]);
         await test.db.query("INSERT INTO agent_credit (id, user_id, kind, dollars, provider, provider_ref) VALUES (gen_random_uuid(), $1, 'gift', 5, 'admin', 'gift-1')", [ANA]);
         await test.db.query("INSERT INTO workspace_stamp (workspace_id, name, value) VALUES ($1, 'starter', '{\"v\":1}')", [WORKSPACE]);
+        // an audit event of an org deleted since, which no owner holds any more
+        await test.db.query("INSERT INTO audit_event (org_id, action) VALUES ('66666666-6666-4666-8666-666666666666', 'org.deleted')");
         // the migrations of now, then the server's start, which carries the rows over
         await migrate(test.db, ALL_MIGRATIONS);
         await ensureSystemOwners(test.db);
