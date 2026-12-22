@@ -3,7 +3,7 @@
 ## Unreleased
 - **The edge's records are state.** `pgEdgeBackend` composes statenet's records stores over
   `PgEdgeRecordStorage`; `ALL_MIGRATIONS` no longer runs the edge migrations; `startPgEdge` carries an old database's
-  edge rows into the records once (`pgCarryOver`). The `import` command is removed. Breaking. Tests:
+  edge rows into the records once (`pgCarryOver`), logging "Edge tables carried over" through the server's reporter. The `import` command is removed. Breaking. Tests:
   `src/storage/carryOver.test.ts`, `src/options.test.ts`.
 - **No beta; agent use is paid by the app's workspace.** The options `--seed`, `--user-allowance`, `--beta-org` and
   `--beta-budget` (`EDGE_SEED`, `EDGE_USER_ALLOWANCE`, `EDGE_BETA_ORG`, `EDGE_BETA_BUDGET`), `src/testing/betaPersonas.ts`

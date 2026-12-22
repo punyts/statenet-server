@@ -46,6 +46,8 @@ describe('the carry-over of the edge tables', () => {
     let test: TestDatabase;
     let edge: RunningPgEdge;
     const dirs: string[] = [];
+    /** What the server reported while it started */
+    const reported: { message: string; fields: Record<string, unknown> }[] = [];
 
     beforeAll(async () => {
         // Arrange: a database as the hosted one is, with the edge's old tables and their rows
@@ -68,7 +70,7 @@ describe('the carry-over of the edge tables', () => {
         // the migrations of now, then the server's start, which carries the rows over
         await migrate(test.db, ALL_MIGRATIONS);
         await ensureSystemOwners(test.db);
-        edge = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, starter: 'none', browser: noBrowser });
+        edge = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: { info: (message, fields) => void reported.push({ message, fields }) }, starter: 'none', browser: noBrowser });
     }, 120_000);
 
     afterAll(async () => {
@@ -111,5 +113,15 @@ describe('the carry-over of the edge tables', () => {
         expect(feedback.map((entry) => [entry.id, entry.text])).toEqual([[FEEDBACK, 'More colour']]);
         expect(credits.map((credit) => credit.dollars)).toEqual([5]);
         expect(stamp).toEqual({ v: 1 });
+    });
+
+    it("should tell the server's reporter how many owners it wrote and how many rows it left", () => {
+        // Act
+        const line = reported.find((entry) => entry.message === 'Edge tables carried over');
+
+        // Assert
+        // the deleted org's audit event is the row left behind
+        expect(line?.fields).toMatchObject({ skipped: 1 });
+        expect(line?.fields['owners']).toBeGreaterThan(0);
     });
 });

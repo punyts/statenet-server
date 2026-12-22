@@ -247,7 +247,7 @@ export async function startPgEdge(options: PgEdgeOptions): Promise<RunningPgEdge
     });
     try {
         // The old edge tables' rows, copied into the records once (docs/design/edge-state.md)
-        const carryOver = await pgCarryOver(database);
+        const carryOver = await pgCarryOver(database, (message, fields) => options.report.info(message, fields));
         return { ...(await startEdge({ ...edge, backend: carryOver === undefined ? backend : { ...backend, carryOver } })), database, index: backend.embeddings?.index, similarity: backend.embeddings?.similarity };
     } catch (error) {
         // A start that failed leaves no browser or embedding worker running

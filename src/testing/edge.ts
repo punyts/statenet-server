@@ -30,7 +30,7 @@ export async function startTestEdge(options: PgEdgeOptions): Promise<TestEdge> {
     let records: EdgeRecords | undefined;
     const stores = backend.stores.bind(backend);
     try {
-        const carryOver = await pgCarryOver(database);
+        const carryOver = await pgCarryOver(database, (message, fields) => options.report.info(message, fields));
         const running = await startEdge({
             ...edge,
             // the backend as it is (its embeddings are a getter), but keeping the records its stores get
