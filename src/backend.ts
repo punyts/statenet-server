@@ -34,7 +34,7 @@ import {
     SignInRules,
     Stamps
 } from '@punyts/statenet/edge';
-import { Chats, databaseExclusive, OwnerKeys, pgCarryOver, pgRetentionRows, pgWorkspaceRows } from '@punyts/statenet-pg/edge';
+import { Chats, databaseExclusive, OwnerKeys, pgRetentionRows, pgWorkspaceRows } from '@punyts/statenet-pg/edge';
 import { PgEdgeRecordStorage } from '@punyts/statenet-pg';
 import { STATEUI_WORKSPACE_EXPORTS, STATEUI_WORKSPACE_TABLES } from '@punyts/stateui-pg';
 import { CatalogEmbeddings, EMBEDDING_SOURCES, EmbeddingIndex, KnowledgeIndex, knowledgeTool, listenToPartChanges, RecordSimilarity, Search, SIMILAR_PROCEDURE, similarProcedure, similarTool, workspaceSaves } from '@punyts/stateui-pg';
@@ -246,9 +246,7 @@ export async function startPgEdge(options: PgEdgeOptions): Promise<RunningPgEdge
         report: (message, fields) => options.report.info(message, fields)
     });
     try {
-        // The old edge tables' rows, copied into the records once (docs/design/edge-state.md)
-        const carryOver = await pgCarryOver(database, (message, fields) => options.report.info(message, fields));
-        return { ...(await startEdge({ ...edge, backend: carryOver === undefined ? backend : { ...backend, carryOver } })), database, index: backend.embeddings?.index, similarity: backend.embeddings?.similarity };
+        return { ...(await startEdge({ ...edge, backend })), database, index: backend.embeddings?.index, similarity: backend.embeddings?.similarity };
     } catch (error) {
         // A start that failed leaves no browser or embedding worker running
         await backend.embeddings?.index.stop().catch(() => undefined);

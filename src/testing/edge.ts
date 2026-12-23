@@ -2,7 +2,6 @@ import { collection, recordAt, set, startEdge } from '@punyts/statenet/edge';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import type { AccountRecord, EdgeRecords, OrgRole } from '@punyts/statenet/edge';
 import type { JsonValue } from '@punyts/state-sync';
-import { pgCarryOver } from '@punyts/statenet-pg/edge';
 import { chromiumAgentBrowsers, pgEdgeBackend } from '../backend.js';
 import type { PgEdgeOptions, RunningPgEdge } from '../backend.js';
 
@@ -30,7 +29,6 @@ export async function startTestEdge(options: PgEdgeOptions): Promise<TestEdge> {
     let records: EdgeRecords | undefined;
     const stores = backend.stores.bind(backend);
     try {
-        const carryOver = await pgCarryOver(database, (message, fields) => options.report.info(message, fields));
         const running = await startEdge({
             ...edge,
             // the backend as it is (its embeddings are a getter), but keeping the records its stores get
@@ -38,8 +36,7 @@ export async function startTestEdge(options: PgEdgeOptions): Promise<TestEdge> {
                 stores: (context: Parameters<typeof stores>[0]) => {
                     records = context.records;
                     return stores(context);
-                },
-                ...(carryOver !== undefined && { carryOver })
+                }
             })
         });
         if (records === undefined) throw new Error('The edge built no stores');
