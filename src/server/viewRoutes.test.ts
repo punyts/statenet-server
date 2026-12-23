@@ -446,18 +446,18 @@ describe("The editor's view routes", () => {
         const modelAt = await appAt();
 
         // Act: what is put to use in the app goes at the revision the one before it answered
-        const model = await post('add', { what: 'model', name: 'task', field: 'title', type: 'string' });
-        const unsaid = await post('add', { what: 'dataset', name: 'open-tasks', model: 'task', record: { title: 'First' } });
-        const stale = await post('add', { what: 'dataset', name: 'open-tasks', model: 'task', record: { title: 'First' }, revision: modelAt - 1 });
+        const model = await post('add', { part: 'model', name: 'task', field: 'title', type: 'string' });
+        const unsaid = await post('add', { part: 'dataset', name: 'open-tasks', model: 'task', record: { title: 'First' } });
+        const stale = await post('add', { part: 'dataset', name: 'open-tasks', model: 'task', record: { title: 'First' }, revision: modelAt - 1 });
         const madeUnused = (await get('graph')).body['nodes'] as { id: string }[];
-        const dataset = await post('add', { what: 'dataset', name: 'open-tasks', model: 'task', record: { title: 'First' }, revision: modelAt });
-        const module = await post('add', { what: 'module', name: 'chores', need: 'notes', revision: dataset.body['appRevision'] });
+        const dataset = await post('add', { part: 'dataset', name: 'open-tasks', model: 'task', record: { title: 'First' }, revision: modelAt });
+        const module = await post('add', { part: 'module', name: 'chores', need: 'notes', revision: dataset.body['appRevision'] });
         await tool(tools, 'ui_data_write', { dataset: 'later', model: 'task', operations: [{ op: 'add', value: { title: 'Later' } }] });
-        const boundStale = await post('add', { what: 'binding', dataset: 'later', binding: 'someday', revision: dataset.body['appRevision'] });
-        const bound = await post('add', { what: 'binding', dataset: 'later', binding: 'someday', revision: module.body['appRevision'] });
-        const taken = await post('add', { what: 'binding', dataset: 'later', binding: 'someday', revision: bound.body['appRevision'] });
-        const badName = await post('add', { what: 'module', name: 'Not A Name', need: 'notes', revision: bound.body['appRevision'] });
-        const noNeed = await post('add', { what: 'module', name: 'loose', revision: bound.body['appRevision'] });
+        const boundStale = await post('add', { part: 'binding', dataset: 'later', binding: 'someday', revision: dataset.body['appRevision'] });
+        const bound = await post('add', { part: 'binding', dataset: 'later', binding: 'someday', revision: module.body['appRevision'] });
+        const taken = await post('add', { part: 'binding', dataset: 'later', binding: 'someday', revision: bound.body['appRevision'] });
+        const badName = await post('add', { part: 'module', name: 'Not A Name', need: 'notes', revision: bound.body['appRevision'] });
+        const noNeed = await post('add', { part: 'module', name: 'loose', revision: bound.body['appRevision'] });
         const rule = await post('logic', { module: 'chores', unit: 'rules.example', revision: (await get('part?kind=logic&name=chores')).body['revision'], value: { when: { path: '$.data.notes.{id}.title', is: 'example' }, do: [{ command: 'set', target: '$.data.notes.{id}.title', value: '' }] } });
         const machine = await post('logic', { module: 'chores', unit: 'machines.example', revision: rule.body['revision'], value: { state: '$.data.notes.status', initial: 'idle', transitions: [{ from: 'idle', when: { path: '$.data.notes.{id}.title', is: 'example' }, to: 'done' }] } });
         const table = await post('logic', { module: 'chores', unit: 'tables.example', revision: machine.body['revision'], value: { inputs: { value: '$.data.notes.{id}.title' }, outputs: { copy: '$.data.notes.{id}.done' }, rows: [{ copy: '{{ $value }}' }] } });
@@ -496,7 +496,7 @@ describe("The editor's view routes", () => {
         await tool(tools, 'ui_model_write', { model: 'cart-line', operations: [{ op: 'set', field: 'price', type: 'number', required: true }] });
 
         // Act
-        const made = await post('add', { what: 'dataset', name: 'cart', model: 'cart-line', record: {}, revision: await appAt() });
+        const made = await post('add', { part: 'dataset', name: 'cart', model: 'cart-line', record: {}, revision: await appAt() });
         const part = await get('part?kind=data&name=cart');
 
         // Assert
