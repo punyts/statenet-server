@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **The locale route's test saves two trees in one change.** The test that refused it now checks both trees are
+  written, at two revisions. Test in `src/server/viewRoutes.test.ts`.
 - **Magnetic's agent comes from magnetic-agent.** `startPgEdge` and `startTestEdge` pass the edge magnetic-agent's
   `magneticAgent()` as `agent.make` unless the options make another (`withMagneticAgent`); `serve` passes
   `magneticAgent` the model, models, effort and `--mock-agent`'s `MockAgentModel`. `RunningEdge.turns` is `agent`.

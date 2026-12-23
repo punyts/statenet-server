@@ -652,7 +652,6 @@ describe("The editor's view routes", () => {
             const theDefault = await postTo(localeAppId, { revision: now, language: 'en', writes: [{ tree: 'home', op: 'set', path: 'root.children.title._text', value: 'Purchases' }] });
             const old = await postTo(localeAppId, { revision: start, language: 'de', writes: [{ tree: 'home', op: 'set', path: 'root.children.title._text', value: 'Bestellungen' }] });
             const noRevision = await postTo(localeAppId, { language: 'de', writes: [{ tree: 'home', op: 'set', path: 'root.children.title._text', value: 'Bestellungen' }] });
-            const twoTrees = await postTo(localeAppId, { revision: now, language: 'de', writes: [{ tree: 'home', op: 'set', path: 'root.children.title._text', value: 'Bestellungen' }, { tree: 'app', op: 'set', path: 'root._title', value: 'Saetze' }] });
 
             // Assert: the new language exists with its first translation, and the untranslated texts are not passed on as warnings
             expect(set).toEqual({ status: 200, body: { appRevision: start + 1, warnings: [] } });
@@ -666,11 +665,24 @@ describe("The editor's view routes", () => {
             expect(theDefault.status).toBe(400);
             expect(old.status).toBe(409);
             expect(noRevision.status).toBe(400);
-            expect(twoTrees.status).toBe(400);
             expect(await revisionOf('phrases')).toBe(now);
             const locale = reported.filter((line) => line.includes('"view":"locale"'));
             expect(locale.length).toBeGreaterThanOrEqual(2);
-            for (const line of reported) for (const text of ['Chumon', 'Verknuepft', 'Bestellungen', 'Purchases', 'Saetze']) expect(line).not.toContain(text);
+            for (const line of reported) for (const text of ['Chumon', 'Verknuepft', 'Bestellungen', 'Purchases']) expect(line).not.toContain(text);
+        });
+
+        it("should save translations of two trees in one change, one write per tree chained by revision, answering the last revision", async () => {
+            // Arrange
+            const start = await revisionOf('phrases');
+
+            // Act
+            const saved = await postTo(localeAppId, { revision: start, language: 'fr', writes: [{ tree: 'home', op: 'set', path: 'root.children.title._text', value: 'Commandes' }, { tree: 'app', op: 'set', path: 'root._title', value: 'Phrases fr' }, { tree: 'home', op: 'set', path: 'root.children.add._title', value: 'Ajouter' }] });
+            const after = await bodyOf('phrases');
+
+            // Assert
+            expect(saved).toEqual({ status: 200, body: { appRevision: start + 2, warnings: [] } });
+            expect(after['screens']['home']['locales']).toEqual({ fr: { children: { title: { _text: 'Commandes' }, add: { _title: 'Ajouter' } } } });
+            expect(await revisionOf('phrases')).toBe(start + 2);
         });
 
         it('should remove a language from three trees holding more than fifty of its translations, in steps chained by revision', async () => {
