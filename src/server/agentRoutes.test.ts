@@ -3,8 +3,8 @@ import type { ListenerFn } from '@punyts/core';
 import { APP_PAGE_CSP } from '@punyts/statenet/stateui';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { AgentModel, ModelListener, ModelMessage, ModelRequest } from '@punyts/statenet/edge';
-import { APP_BUSY, SMALLER_INPUTS_NOTE } from '@punyts/statenet/edge';
+import { APP_BUSY, magneticAgent, SMALLER_INPUTS_NOTE } from '@punyts/magnetic-agent';
+import type { AgentModel, ModelListener, ModelMessage, ModelRequest } from '@punyts/magnetic-agent';
 import type { AgentEvent } from '@punyts/statenet/edge';
 import { Chats } from '@punyts/statenet-pg/edge';
 import { appNameOf, collection } from '@punyts/statenet/edge';
@@ -129,7 +129,7 @@ describe('Agent turns', () => {
     let appId: string;
 
     beforeAll(async () => {
-        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, agent: { model } });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, agent: { make: magneticAgent({ model }) } });
         alice = await signIn(magnetic, 'alice');
         aliceId = (await magnetic.sessions.find(alice.split('=')[1]))?.userId as string;
         const created = await fetch(`${magnetic.origin}/new`, { method: 'POST', headers: { Cookie: alice, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=Greeting+Card', redirect: 'manual' });
@@ -471,7 +471,7 @@ describe('Agent turns', () => {
         expect(await stop.json()).toEqual({ stopped: true });
         const done = (await events).at(-1);
         expect(done).toMatchObject({ type: 'done', outcome: 'stopped' });
-        expect(magnetic.turns.isRunning(aliceId)).toBe(false);
+        expect(magnetic.agent.isRunning(aliceId)).toBe(false);
     });
 
     it("should refuse a second person's turn on an org app while another's runs, and take it once that one ends", async () => {
@@ -497,7 +497,7 @@ describe('Agent turns', () => {
         const elsewhere = await postTurn(magnetic.origin, ownId, bob, 'Something of my own');
         await fetch(`${magnetic.origin}/edit/${orgAppId}/stop`, { method: 'POST', headers: json(alice), body: '{}' });
         await events;
-        while (magnetic.turns.isRunning(aliceId) || magnetic.turns.isRunning(bobId)) await new Promise((resolve) => setTimeout(resolve, 10));
+        while (magnetic.agent.isRunning(aliceId) || magnetic.agent.isRunning(bobId)) await new Promise((resolve) => setTimeout(resolve, 10));
         model.steps.push(() => answer([{ type: 'text', text: 'Done.' }], 'end_turn'));
         const after = await postTurn(magnetic.origin, orgAppId, bob, 'Add a row');
 
@@ -507,7 +507,7 @@ describe('Agent turns', () => {
         expect(((await second.json()) as { message: string }).message).toBe(APP_BUSY);
         expect(elsewhere.status).toBe(202);
         expect(after.status).toBe(202);
-        while (magnetic.turns.isRunning(bobId)) await new Promise((resolve) => setTimeout(resolve, 10));
+        while (magnetic.agent.isRunning(bobId)) await new Promise((resolve) => setTimeout(resolve, 10));
     });
 
     it('should report a refusal of the model and run no tools', async () => {
@@ -551,7 +551,7 @@ describe('Agent turns', () => {
             devUsers: ['carol'],
             starter: 'none',
             browser: noBrowser,
-            agent: { model, limits: { toolCalls: 2, ms: 60_000, maxTokens: 1000 } }
+            agent: { make: magneticAgent({ model, limits: { toolCalls: 2, ms: 60_000, maxTokens: 1000 } }) }
         });
         try {
             const carol = await signIn(limited, 'carol');
@@ -604,7 +604,7 @@ describe('Agent turns', () => {
     });
 
     it('should end a turn as soon as it spends the last of the budget', async () => {
-        const capped = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['dan'], starter: 'none', browser: noBrowser, agent: { model, budgets: { monthly: 100 } } });
+        const capped = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['dan'], starter: 'none', browser: noBrowser, agent: { make: magneticAgent({ model }), budgets: { monthly: 100 } } });
         try {
             const dan = await signIn(capped, 'dan');
             // dan has $100.00: spending all but $0.01 of it leaves the second answer to cross it
@@ -652,7 +652,7 @@ describe('Agent turns with web access', () => {
         categories = getCategories();
         setCategories([...categories, 'statenet.edge.*']);
         addListener(listener, ['statenet.edge.*']);
-        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['erin'], starter: 'none', browser: noBrowser, agent: { model, web: 'search' } });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['erin'], starter: 'none', browser: noBrowser, agent: { make: magneticAgent({ model }), web: 'search' } });
         erin = await signIn(magnetic, 'erin');
         erinId = (await magnetic.sessions.find(erin.split('=')[1]))?.userId as string;
         const created = await fetch(`${magnetic.origin}/new`, { method: 'POST', headers: { Cookie: erin, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=Web+Notes', redirect: 'manual' });
@@ -902,7 +902,7 @@ describe('Agent turns with web access', () => {
 
     it("should end a turn when the API's web calls reach the tool-call limit", async () => {
         // Arrange
-        const limited = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['fay'], starter: 'none', browser: noBrowser, agent: { model, web: 'fetch', limits: { toolCalls: 2, ms: 60_000, maxTokens: 1000 } } });
+        const limited = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['fay'], starter: 'none', browser: noBrowser, agent: { make: magneticAgent({ model, limits: { toolCalls: 2, ms: 60_000, maxTokens: 1000 } }), web: 'fetch' } });
         try {
             const fay = await signIn(limited, 'fay');
             const made = await fetch(`${limited.origin}/new`, { method: 'POST', headers: { Cookie: fay, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=reader', redirect: 'manual' });

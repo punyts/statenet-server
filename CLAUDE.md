@@ -3,7 +3,7 @@
 A statenet provider: the browser edge of the statenet composed over Postgres, and the `statenet-server` command. It
 serves a product, the folder `--product` names (`seed/`, the system seed, and `seed.embeddings.json`); Magnetic is
 `../magnetic`. This folder is its own git repo (`punyts/statenet-server`) inside the punyts workspace; read
-`../CLAUDE.md` first. The edge's routes, pages and agent service are statenet's (`../statenet/src/edge/`); its stores
+`../CLAUDE.md` first. The edge's routes, pages and agent port are statenet's (`../statenet/src/edge/`) and the agent is magnetic-agent's (`../magnetic-agent/src/`); its stores
 are statenet's records stores (`../statenet/src/edge/records/`) over statenet-pg's storage; StateUI's workspace tables, embeddings and search are stateui-pg's
 (`../stateui-pg/src/`). This package composes them (`src/backend.ts`) and runs them (`src/cli.ts`). Design docs:
 `../docs/design/statenet-server.md`, `statenet-seed.md` (stage 5), `magnetic-v1.md`, `magnetic-postgres.md`,

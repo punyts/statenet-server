@@ -1,8 +1,9 @@
 import { createRequire } from 'node:module';
 import * as components from '@punyts/stateui-components';
 import { createFileByteStore } from '@punyts/statenet';
+import { magneticAgent } from '@punyts/magnetic-agent';
 import { startEdge } from '@punyts/statenet/edge';
-import type { AgentBrowsers, EdgeBackend, EdgeOptions, EdgeSearch, EdgeStores, RunningEdge } from '@punyts/statenet/edge';
+import type { AgentBrowsers, EdgeAgentOptions, EdgeBackend, EdgeOptions, EdgeSearch, EdgeStores, RunningEdge } from '@punyts/statenet/edge';
 import { GUIDE_FALLBACK_TOPIC, GUIDE_TOPICS, readStateUiLibrary } from '@punyts/statenet/stateui';
 import { BrowserPreview, SharedChromium } from '@punyts/stateui-mcp';
 import type { StateUiLibrary } from '@punyts/statenet/stateui';
@@ -232,7 +233,12 @@ export interface RunningPgEdge extends RunningEdge {
     readonly similarity: RecordSimilarity | undefined;
 }
 
-/** Starts the browser edge over a Postgres database (`pgEdgeBackend`) */
+/** The edge's agent options with Magnetic's agent (magnetic-agent) unless they make another */
+export function withMagneticAgent(agent: EdgeAgentOptions | undefined): EdgeAgentOptions {
+    return { make: magneticAgent(), ...agent };
+}
+
+/** Starts the browser edge over a Postgres database (`pgEdgeBackend`), with Magnetic's agent */
 export async function startPgEdge(options: PgEdgeOptions): Promise<RunningPgEdge> {
     const { database, embedder, embedEveryMs, coldBytesDir, knowledge, ...edge } = options;
     // The agent's own Chromium only when it has one and no test gives it a browser
@@ -246,7 +252,7 @@ export async function startPgEdge(options: PgEdgeOptions): Promise<RunningPgEdge
         report: (message, fields) => options.report.info(message, fields)
     });
     try {
-        return { ...(await startEdge({ ...edge, backend })), database, index: backend.embeddings?.index, similarity: backend.embeddings?.similarity };
+        return { ...(await startEdge({ ...edge, agent: withMagneticAgent(edge.agent), backend })), database, index: backend.embeddings?.index, similarity: backend.embeddings?.similarity };
     } catch (error) {
         // A start that failed leaves no browser or embedding worker running
         await backend.embeddings?.index.stop().catch(() => undefined);

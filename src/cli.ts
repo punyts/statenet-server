@@ -22,7 +22,8 @@ import { OwnerNumbers } from '@punyts/statenet/node';
 import { PgEdgeRecordStorage, PgOwnerStore } from '@punyts/statenet-pg';
 import { AGGREGATE_READS, ALL_MIGRATIONS } from './storage/db.js';
 import type { OidcProvider } from '@punyts/statenet/edge';
-import { MockAgentModel } from '@punyts/statenet/edge/testing';
+import { magneticAgent } from '@punyts/magnetic-agent';
+import { MockAgentModel } from '@punyts/magnetic-agent/testing';
 import { startMockOidcProvider } from '@punyts/statenet/edge/testing';
 
 /** The embedder the options name; the local model only when its package is installed, as it never falls back to another */
@@ -290,7 +291,7 @@ async function main(): Promise<void> {
         ...(options.stripe !== undefined && { payments: { stripe: options.stripe } }),
         ...(options.admins.length > 0 && { admins: options.admins }),
         ...(serverOrgs.length > 0 && { serverOrgs }),
-        agent: { ...(options.mockAgent && { model: new MockAgentModel() }), modelName: options.model, ...(options.models !== undefined && { models: options.models }), effort: options.effort, web: options.agentWeb, budgets: { dailyPerUser: options.dailyBudget, monthly: options.monthlyBudget } }
+        agent: { make: magneticAgent({ ...(options.mockAgent && { model: new MockAgentModel() }), modelName: options.model, ...(options.models !== undefined && { models: options.models }), effort: options.effort }), web: options.agentWeb, budgets: { dailyPerUser: options.dailyBudget, monthly: options.monthlyBudget } }
     });
     for (const provider of server.signIn.providers) process.stderr.write(`statenet-server: ${provider.name} redirect URI ${server.signIn.redirectUri(provider.name)}\n`);
     if (options.mockAgent) process.stderr.write('statenet-server: agent is the scripted mock agent; no API calls\n');

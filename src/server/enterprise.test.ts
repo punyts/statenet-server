@@ -1,7 +1,8 @@
 import { txInstances } from '../testing/txInstances.js';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AgentModel, ModelMessage } from '@punyts/statenet/edge';
+import { magneticAgent } from '@punyts/magnetic-agent';
+import type { AgentModel, ModelMessage } from '@punyts/magnetic-agent';
 import { startMockOidcProvider } from '@punyts/statenet/edge/testing';
 import type { MockOidcProvider } from '@punyts/statenet/edge/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
@@ -116,7 +117,7 @@ describe('Enterprise controls', () => {
             providers: [{ name: 'mock', label: 'Sign in with Mock', issuer: publicProvider.issuer, clientId: publicProvider.clientId, clientSecret: publicProvider.clientSecret }],
             secretKey: 'a test secret key of some length',
             resolveTxt: async (name) => dns.get(name) ?? [],
-            agent: { model: quickModel }
+            agent: { make: magneticAgent({ model: quickModel }) }
         });
         alice = await devSignIn('alice');
         bob = await devSignIn('bob');
@@ -260,11 +261,11 @@ describe('Enterprise controls', () => {
         // Act
         const opus = await turn(appId, 'claude-opus-5-5');
         const beforeSpent = await turn(appId);
-        while (magnetic.turns.isRunning(aliceId)) await new Promise((resolve) => setTimeout(resolve, 10));
+        while (magnetic.agent.isRunning(aliceId)) await new Promise((resolve) => setTimeout(resolve, 10));
         await magnetic.budgets.charge(aliceId, 0.6, { workspaceId, appId });
         const spent = await turn(appId);
         const ownTurn = await turn(ownId, 'claude-opus-5-5');
-        while (magnetic.turns.isRunning(aliceId)) await new Promise((resolve) => setTimeout(resolve, 10));
+        while (magnetic.agent.isRunning(aliceId)) await new Promise((resolve) => setTimeout(resolve, 10));
         const spend = (await (await json(`/orgs/${orgId}/spend`, bob, 'GET')).json()) as { month: number; budget: number; byPersonAndApp: Array<{ userId: string; dollars: number }> };
         await magnetic.policies.set(aliceId, orgId, { monthlyBudget: null });
         const noBudget = await turn(appId);

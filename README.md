@@ -7,11 +7,13 @@ and settings) and that seed's vectors (`seed.embeddings.json`). Magnetic, the AI
 
 What it builds on:
 
-- `@punyts/statenet/edge`: the routes, pages, texts, the editor's server and the agent service (statenet's README,
+- `@punyts/statenet/edge`: the routes, pages, texts, the editor's server and the agent's port (statenet's README,
   "The browser edge");
 - `@punyts/statenet-pg` and `/edge`: the database, migrations, roles, the node's and the edge's stores;
 - `@punyts/stateui-pg`: StateUI's workspace tables, the part read model, embeddings and search;
 - `@punyts/stateui-mcp` and `@punyts/stateui-components`: the agent's browser and the component library.
+- `@punyts/magnetic-agent`: Magnetic's agent, which `startPgEdge` passes the edge as `agent.make` unless the options
+  make another (`withMagneticAgent`).
 
 ## API
 

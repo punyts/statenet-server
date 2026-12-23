@@ -1,7 +1,8 @@
 import { addListener, clearListeners, setCategories } from '@punyts/core';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
-import { MockAgentModel } from '@punyts/statenet/edge/testing';
+import { magneticAgent } from '@punyts/magnetic-agent';
+import { MockAgentModel } from '@punyts/magnetic-agent/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { listenToLibraries, routeOf } from '@punyts/statenet/edge';
 import { startPgEdge } from '../backend.js';
@@ -70,7 +71,7 @@ describe('Reporting of Magnetic', () => {
             starter: 'none',
             browser: noBrowser,
             secretKey: 'reporting-test-secret-key-of-length',
-            agent: { model: new MockAgentModel(0) }
+            agent: { make: magneticAgent({ model: new MockAgentModel(0) }) }
         });
     }, 60_000);
 
@@ -96,7 +97,7 @@ describe('Reporting of Magnetic', () => {
         await fetch(`${magnetic.origin}/?q=query-value`, { headers: { Cookie: cookie } });
         await fetch(`${magnetic.origin}/editor`, { method: 'POST', headers: { Cookie: cookie, Origin: magnetic.origin, Accept: 'application/json', 'Content-Type': 'application/json' }, body: '{}' });
         const turn = await fetch(`${magnetic.origin}/edit/${appId}/turns`, { method: 'POST', redirect: 'manual', headers: { Cookie: cookie, Origin: magnetic.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ text: `Add a title saying ${secretWords}` }) });
-        while (magnetic.turns.isRunning(userId)) await new Promise((resolve) => setTimeout(resolve, 10));
+        while (magnetic.agent.isRunning(userId)) await new Promise((resolve) => setTimeout(resolve, 10));
         await new Promise((resolve) => setTimeout(resolve, 50));
 
         // Assert

@@ -36,6 +36,7 @@
     "license": "FSL-1.1-ALv2",
     "dependencies": {
         "@punyts/core": "^1.0.0",
+        "@punyts/magnetic-agent": "^0.1.0",
         "@punyts/state-sync": "^0.8.0",
         "@punyts/statenet": "^0.1.0",
         "@punyts/statenet-pg": "^0.1.0",

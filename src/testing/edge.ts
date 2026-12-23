@@ -2,7 +2,7 @@ import { collection, recordAt, set, startEdge } from '@punyts/statenet/edge';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import type { AccountRecord, EdgeRecords, OrgRole } from '@punyts/statenet/edge';
 import type { JsonValue } from '@punyts/state-sync';
-import { chromiumAgentBrowsers, pgEdgeBackend } from '../backend.js';
+import { chromiumAgentBrowsers, pgEdgeBackend, withMagneticAgent } from '../backend.js';
 import type { PgEdgeOptions, RunningPgEdge } from '../backend.js';
 
 /** A started edge with its records, so a test can set up what no route makes (a date, an unverified email) */
@@ -31,6 +31,7 @@ export async function startTestEdge(options: PgEdgeOptions): Promise<TestEdge> {
     try {
         const running = await startEdge({
             ...edge,
+            agent: withMagneticAgent(edge.agent),
             // the backend as it is (its embeddings are a getter), but keeping the records its stores get
             backend: Object.assign(Object.create(backend) as typeof backend, {
                 stores: (context: Parameters<typeof stores>[0]) => {

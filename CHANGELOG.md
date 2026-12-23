@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Magnetic's agent comes from magnetic-agent.** `startPgEdge` and `startTestEdge` pass the edge magnetic-agent's
+  `magneticAgent()` as `agent.make` unless the options make another (`withMagneticAgent`); `serve` passes
+  `magneticAgent` the model, models, effort and `--mock-agent`'s `MockAgentModel`. `RunningEdge.turns` is `agent`.
+  Tests: `src/server/agentRoutes.test.ts`, `src/server/enterprise.test.ts`, `src/server/reporting.test.ts`.
 - **The edge's records are state.** `pgEdgeBackend` composes statenet's records stores over
   `PgEdgeRecordStorage`; `ALL_MIGRATIONS` no longer runs the edge migrations. The `import` command is removed. Breaking. Tests: the route tests,
   `src/options.test.ts`.
