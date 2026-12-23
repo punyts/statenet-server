@@ -35,7 +35,7 @@ describe("Statenet's page", () => {
         await test.drop();
     });
 
-    it('should serve a signed-in person the canvas around the tree, in every language, with the node ids the page script hears', async () => {
+    it("should serve a signed-in person the canvas around the tree, in every language, the tree heard by the page's own logic", async () => {
         // Act
         const anonymous = await fetch(`${magnetic.origin}/assets/statenet.json`);
         const served = await fetch(`${magnetic.origin}/assets/statenet.json`, { headers: { Cookie: alice } });
@@ -51,8 +51,8 @@ describe("Statenet's page", () => {
         expect(canvas).toMatchObject({ '@id': 'canvas' });
         const tree = canvas.content as Node;
         expect(tree).toMatchObject({ component: 'treeDiagram', twoSided: true, leafBlock: 420, '<-nodes': '$.data.statenet.nodes' });
-        expect(tree).toMatchObject({ '@id': 'tree' });
-        expect(Object.keys(STATENET_HEARING).filter((key) => key.startsWith('tree.')).sort()).toEqual(['tree.layout', 'tree.open', 'tree.select']);
+        expect(tree['@id']).toBeUndefined();
+        expect(STATENET_HEARING).toEqual({});
         expect(tree.card?.component).toBe('card');
     }, 60_000);
 });
