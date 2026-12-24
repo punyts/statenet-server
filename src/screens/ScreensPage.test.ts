@@ -3,6 +3,11 @@ import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { SCREENS_HEARING, SCREENS_KEYS } from '@punyts/statenet/edge';
+
+interface Logic {
+    computes: Record<string, { run: string }>;
+    rules: Record<string, unknown>;
+}
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
@@ -35,11 +40,11 @@ describe('The screens board page', () => {
         await test.drop();
     });
 
-    it('should serve a signed-in person the canvas around the board of screens, in every language, with the node ids the page script hears and its state on its nodes', async () => {
+    it('should serve a signed-in person the canvas around the board of screens, in every language, its nodes linked to the board data and its own logic folding what they raise', async () => {
         // Act
         const anonymous = await fetch(`${magnetic.origin}/assets/screens.json`);
         const served = await fetch(`${magnetic.origin}/assets/screens.json`, { headers: { Cookie: alice } });
-        const body = (await served.json()) as { document: { screens: { home: { root: Node; locales?: Record<string, unknown> } } } };
+        const body = (await served.json()) as { document: { screens: { home: { root: Node; locales?: Record<string, unknown> } }; data: Record<string, unknown>; logic: Logic } };
 
         // Assert
         expect(anonymous.status).toBe(401);
@@ -47,15 +52,18 @@ describe('The screens board page', () => {
         const home = body.document.screens.home;
         expect(Object.keys(home.locales ?? {}).sort()).toEqual(['de', 'es', 'fr']);
         const canvas = home.root.children?.[SCREENS_KEYS.canvas] as Node;
-        expect(canvas).toMatchObject({ component: 'viewport', x: 0, y: 0, zoom: 1, inset: { top: 0, right: 0, bottom: 0, left: 0 }, hand: false });
-        expect(JSON.stringify(body.document)).not.toContain('$.data.screens');
+        expect(canvas).toMatchObject({ component: 'viewport', '<-x': '$.data.screens.view.x', '<-y': '$.data.screens.view.y', '<-zoom': '$.data.screens.view.zoom', '<-inset': '$.data.screens.inset', '<-hand': '$.data.screens.hand' });
         expect(canvas).toMatchObject({ '@id': 'canvas' });
+        expect(Object.keys(body.document.data)).toContain('screens');
+        expect(body.document.logic.computes['boardStep']?.run).toBe('$.components.embeddedApp.functions.boardStep');
+        expect(body.document.logic.computes['boardShown']?.run).toBe('$.components.embeddedApp.functions.boardShown');
         const board = canvas.content as Node;
-        expect(board).toMatchObject({ component: 'board', key: 'id', columnField: 'column', orderField: 'row', bare: true, records: [], movable: false });
+        expect(board).toMatchObject({ component: 'board', key: 'id', columnField: 'column', orderField: 'row', bare: true, '<-records': '$.data.screens.tiles', '<-movable': '$.data.screens.names' });
         expect(board).toMatchObject({ '@id': 'board' });
         const card = (board.card as Node).children?.['tile'] as Node;
         expect(card.children?.['app']).toMatchObject({ component: 'embeddedApp', '<-live': '$row.live', '<-active': '$row.active', '<-appScreen': '$row.id' });
         expect(card.children?.['app']).toMatchObject({ '@id': 'app' });
-        expect(Object.keys(SCREENS_HEARING).filter((key) => key.startsWith('app.')).sort()).toEqual(['app.menu', 'app.navigated', 'app.press']);
+        expect(card.children?.['app']?.on).toMatchObject({ press: expect.anything(), menu: expect.anything(), navigated: expect.anything() });
+        expect(SCREENS_HEARING).toEqual({});
     }, 60_000);
 });

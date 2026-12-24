@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **The screens board page's test follows its logic.** It checks the canvas and board linked to the board's data and
+  the page's `boardStep` and `boardShown` computes. Test: `src/screens/ScreensPage.test.ts`.
 - **Statenet's page test checks the tree is heard by the page's own logic.** It no longer expects ids the page script
   heard. Test in `src/statenet/StatenetPage.test.ts`.
 - **The locale route's test saves two trees in one change.** The test that refused it now checks both trees are
