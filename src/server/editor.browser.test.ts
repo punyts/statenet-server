@@ -482,7 +482,7 @@ describe.skipIf(!installed)("The editor's inspector in a browser (Chromium throu
         if (await inspectorOpen()) await close.click();
         await expect.poll(inspectorOpen).toBe(false);
         // The frame's size and the live app's width on the screen, which is the frame at the board's zoom
-        const look = (): Promise<string> => page.evaluate('JSON.stringify([window.magneticShell.canvas.size(), Math.round(window.magneticScreens.liveApp().element.getBoundingClientRect().width)])');
+        const look = (): Promise<string> => page.evaluate('JSON.stringify([window.magneticShell.editor.state.boardFrame, Math.round(window.magneticScreens.liveApp().element.getBoundingClientRect().width)])');
         await expect.poll(look).toBeTruthy();
         const before = await look();
 
