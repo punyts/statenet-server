@@ -275,7 +275,7 @@ describe('several Magnetic servers on one database', () => {
         const host = await newApp(one, 'editor-host');
         const editorAt = async (at: RunningPgEdge): Promise<{ id: string; fallback: boolean }> => {
             const { data } = appPageOf(await (await fetch(`${at.origin}/edit/${host.id}`, { headers: { Cookie: cookie } })).text());
-            return { id: data[EDITOR_INPUTS.editorId] as string, fallback: data[EDITOR_INPUTS.noNotice] !== true };
+            return { id: data[EDITOR_INPUTS.editorId] as string, fallback: data[EDITOR_INPUTS.notice] !== '' };
         };
         const before = await editorAt(one);
         const old = (await (await one.workspaces.get(aliceId)).parts.findById('apps', before.id)) as UiPart<'apps'>;

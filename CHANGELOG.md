@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **The route tests read the editor's facts.** A blank app, the notice and the fallback editor are read from the
+  facts (`blank`, `notice`), not the settings the editor's rules derive. Tests: `agentRoutes`, `inspectRoutes`,
+  `statenet`.
 - **The route tests read the editor's page.** They read the editor and the running page from their HTML
   (`appPageOf`) instead of `/assets/editor.json` and the shell. Tests: `agentRoutes`, `inspectRoutes`,
   `sitePages`, `statenet`.

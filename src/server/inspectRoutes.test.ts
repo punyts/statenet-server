@@ -167,7 +167,7 @@ describe("The editor's inspector routes", () => {
         // Assert
         expect(anonymous.status).toBe(303);
         expect(served.status).toBe(200);
-        expect(page.data[EDITOR_INPUTS.noNotice]).toBe(true);
+        expect(page.data[EDITOR_INPUTS.notice]).toBe('');
         expect(page.data[EDITOR_INPUTS.editorId]).not.toBe('');
         expect(Object.keys(stage.children)).toEqual(expect.arrayContaining(['nameCorner', 'shareCorner', 'rail', 'zoom', 'chat', 'chatBar', 'library', 'inspector', 'share', 'prefs']));
         // The blocks are a modal with a tab per layer and a grid of cards, each an icon and a name; the inspector has Properties, Style, Events and Data

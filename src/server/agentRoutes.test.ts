@@ -172,8 +172,8 @@ describe('Agent turns', () => {
         const built = await (await fetch(`${magnetic.origin}/edit/${builtId}`, { headers: { Cookie: alice } })).text();
 
         // Assert
-        expect(appPageOf(blank).data).toMatchObject({ [EDITOR_INPUTS.blank]: true, [EDITOR_INPUTS.notBlank]: false });
-        expect(appPageOf(built).data).toMatchObject({ [EDITOR_INPUTS.blank]: false, [EDITOR_INPUTS.notBlank]: true });
+        expect(appPageOf(blank).data).toMatchObject({ [EDITOR_INPUTS.blank]: true });
+        expect(appPageOf(built).data).toMatchObject({ [EDITOR_INPUTS.blank]: false });
     });
 
     it("should keep a person's mode and language in their settings, show the editor in them, and refuse an unknown one", async () => {
