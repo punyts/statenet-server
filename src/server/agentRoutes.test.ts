@@ -7,7 +7,7 @@ import { APP_BUSY, magneticAgent, SMALLER_INPUTS_NOTE } from '@punyts/magnetic-a
 import type { AgentModel, ModelListener, ModelMessage, ModelRequest } from '@punyts/magnetic-agent';
 import type { AgentEvent } from '@punyts/statenet/edge';
 import { Chats } from '@punyts/statenet-pg/edge';
-import { appNameOf, collection } from '@punyts/statenet/edge';
+import { appNameOf, appPageOf, collection, EDITOR_INPUTS } from '@punyts/statenet/edge';
 import type { Database } from '@punyts/statenet-pg';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
@@ -154,10 +154,11 @@ describe('Agent turns', () => {
         const html = await page.text();
         expect(html).toContain(`data-app-id="${appId}"`);
         expect(html).toMatch(/data-runtime-url="http:\/\/127\.0\.0\.1:\d+\/runtime\/[^"]+\.html"/);
-        expect(html).toContain('/assets/shell.js');
+        expect(html).toContain('/assets/app-page.js');
+        expect(html).toContain('data-host-keys="mod+shift+= mod+shift+-"');
+        expect(appPageOf(html).data[EDITOR_INPUTS.appId]).toBe(appId);
         // The editor, Statenet and the app run in the page: it frames nothing
         expect(page.headers.get('content-security-policy')).toBe(APP_PAGE_CSP);
-        expect((await fetch(`${magnetic.origin}/assets/shell.js`)).headers.get('content-type')).toMatch(/^text\/javascript/);
     });
 
     it('should tell the editor that an app is blank, so it shows its ideas, and not for an app that has something on it', async () => {
@@ -171,8 +172,8 @@ describe('Agent turns', () => {
         const built = await (await fetch(`${magnetic.origin}/edit/${builtId}`, { headers: { Cookie: alice } })).text();
 
         // Assert
-        expect(blank).toContain('data-blank="true"');
-        expect(built).not.toContain('data-blank');
+        expect(appPageOf(blank).data).toMatchObject({ [EDITOR_INPUTS.blank]: true, [EDITOR_INPUTS.notBlank]: false });
+        expect(appPageOf(built).data).toMatchObject({ [EDITOR_INPUTS.blank]: false, [EDITOR_INPUTS.notBlank]: true });
     });
 
     it("should keep a person's mode and language in their settings, show the editor in them, and refuse an unknown one", async () => {
@@ -191,8 +192,7 @@ describe('Agent turns', () => {
         expect(editor).toContain('<html lang="de" data-mode="dark" data-motion="system">');
         expect(editor).toContain('data-mode="dark" data-motion="system" data-locale="de"');
         expect(editor).toContain('<script type="module" src="/assets/settings.js"></script>');
-        expect(editor).toContain('"shell.placeholder":"Was sollen wir bauen?"');
-        expect(editor).toContain('id="magnetic-text"');
+        expect(appPageOf(editor).data[EDITOR_INPUTS.pageLanguage]).toBe('de');
         expect(unknown.status).toBe(400);
         expect(signIn).toContain('<html lang="fr" data-mode="system" data-motion="system">');
         expect(signIn).not.toContain('/assets/settings.js');
@@ -299,15 +299,20 @@ describe('Agent turns', () => {
         expect(looks()[1]).toMatchObject({ mode: 'system', motion: 'reduced' });
     });
 
-    it('should open an own app with the editor hidden and the zoom chords named, and the editor with it shown', async () => {
+    it('should open an own app in the running page and the editor beside its test run, each taking the zoom chords', async () => {
         // Act
         const app = await (await fetch(`${magnetic.origin}/apps/${appId}`, { headers: { Cookie: alice } })).text();
         const editor = await (await fetch(`${magnetic.origin}/edit/${appId}`, { headers: { Cookie: alice } })).text();
 
         // Assert
-        expect(app).toContain('<body class="view shell" data-host-keys="mod+shift+= mod+shift+-"');
         expect(app).toContain(`data-app-id="${appId}"`);
-        expect(editor).toContain('<body class="view shell editing" data-host-keys="mod+shift+= mod+shift+-"');
+        expect(app).toContain('data-host-keys="mod+shift+= mod+shift+-"');
+        expect(app).not.toContain('data-run=');
+        expect(JSON.stringify(appPageOf(app).app.document)).toContain('"embeddedApp"');
+        expect(appPageOf(app).data['$.data.run.appId']).toBe(appId);
+        expect(editor).toContain('data-run="test"');
+        expect(editor).toContain('data-host-keys="mod+shift+= mod+shift+-"');
+        expect(appPageOf(editor).data[EDITOR_INPUTS.appId]).toBe(appId);
     });
 
     it("should make an app for Your apps' request with a JSON answer, and refuse a bad name", async () => {
@@ -599,8 +604,7 @@ describe('Agent turns', () => {
         expect(request.fallbacks).toBe('default');
         expect(refused.status).toBe(400);
         expect(model.requests).toHaveLength(1);
-        expect(editor).toContain('id="magnetic-models"');
-        expect(editor.indexOf('"id":"claude-haiku-5-5"')).toBeLessThan(editor.indexOf('"id":"claude-opus-5-5"'));
+        expect(Object.keys(appPageOf(editor).data[EDITOR_INPUTS.models] as object).indexOf('claude-haiku-5-5')).toBeLessThan(Object.keys(appPageOf(editor).data[EDITOR_INPUTS.models] as object).indexOf('claude-opus-5-5'));
     });
 
     it('should end a turn as soon as it spends the last of the budget', async () => {

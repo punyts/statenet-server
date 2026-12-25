@@ -1,5 +1,6 @@
 import type { PreviewBrowser, UiToolDefinition } from '@punyts/statenet/stateui';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { appPageOf, EDITOR_INPUTS } from '@punyts/statenet/edge';
 import type { Database } from '@punyts/statenet-pg';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
@@ -155,18 +156,19 @@ describe("The editor's inspector routes", () => {
 
     it("should serve a signed-in person's editor: their own app, its floating panels, the inspector's tabs, and its icons", async () => {
         // Act
-        const anonymous = await fetch(`${magnetic.origin}/assets/editor.json`);
-        const served = await fetch(`${magnetic.origin}/assets/editor.json`, { headers: { Cookie: alice } });
-        const again = await fetch(`${magnetic.origin}/assets/editor.json`, { headers: { Cookie: alice } });
-        const script = await fetch(`${magnetic.origin}/assets/inspect.js`);
+        const anonymous = await fetch(`${magnetic.origin}/edit/${appId}`, { redirect: 'manual' });
+        const served = await fetch(`${magnetic.origin}/edit/${appId}`, { headers: { Cookie: alice } });
+        const again = await fetch(`${magnetic.origin}/edit/${appId}`, { headers: { Cookie: alice } });
         type Node = { component: string; children: Record<string, Node> };
-        const body = (await served.json()) as { id: string; document: { screens: { home: { root: Node } }; icons?: unknown }; icons: Record<string, unknown>; fallback?: boolean };
+        const page = appPageOf(await served.text());
+        const body = page.app as unknown as { document: { screens: { home: { root: Node } }; icons?: unknown }; icons: Record<string, unknown> };
         const stage = body.document.screens.home.root.children['stage'] as Node;
 
         // Assert
-        expect(anonymous.status).toBe(401);
+        expect(anonymous.status).toBe(303);
         expect(served.status).toBe(200);
-        expect(body.fallback).toBeUndefined();
+        expect(page.data[EDITOR_INPUTS.noNotice]).toBe(true);
+        expect(page.data[EDITOR_INPUTS.editorId]).not.toBe('');
         expect(Object.keys(stage.children)).toEqual(expect.arrayContaining(['nameCorner', 'shareCorner', 'rail', 'zoom', 'chat', 'chatBar', 'library', 'inspector', 'share', 'prefs']));
         // The blocks are a modal with a tab per layer and a grid of cards, each an icon and a name; the inspector has Properties, Style, Events and Data
         expect(Object.keys((stage.children['inspector'] as Node).children['tabs']!.children)).toEqual(['properties', 'style', 'events', 'data']);
@@ -179,8 +181,7 @@ describe("The editor's inspector routes", () => {
         const own = Object.keys((body.document.icons ?? {}) as object);
         expect(own).toEqual(expect.arrayContaining(['chat', 'send', 'pointer', 'hand']));
         for (const name of own) expect(body.icons, name).not.toHaveProperty(name);
-        expect(await again.json()).toEqual(body);
-        expect(script.headers.get('content-type')).toMatch(/^text\/javascript/);
+        expect(appPageOf(await again.text()).app).toEqual(page.app);
     });
 
     it('should serve the logo, and give every page it as an icon', async () => {

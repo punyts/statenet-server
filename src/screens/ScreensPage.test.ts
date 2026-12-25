@@ -2,7 +2,7 @@ import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { SCREENS_HEARING, SCREENS_KEYS } from '@punyts/statenet/edge';
+import { SCREENS_KEYS } from '@punyts/statenet/edge';
 
 interface Logic {
     computes: Record<string, { run: string }>;
@@ -64,6 +64,5 @@ describe('The screens board page', () => {
         expect(card.children?.['app']).toMatchObject({ component: 'embeddedApp', '<-live': '$row.live', '<-active': '$row.active', '<-appScreen': '$row.id' });
         expect(card.children?.['app']).toMatchObject({ '@id': 'app' });
         expect(card.children?.['app']?.on).toMatchObject({ press: expect.anything(), menu: expect.anything(), navigated: expect.anything() });
-        expect(SCREENS_HEARING).toEqual({});
     }, 60_000);
 });

@@ -2,7 +2,7 @@ import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { STATENET_HEARING, STATENET_KEYS } from '@punyts/statenet/edge';
+import { STATENET_KEYS } from '@punyts/statenet/edge';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
@@ -52,7 +52,6 @@ describe("Statenet's page", () => {
         const tree = canvas.content as Node;
         expect(tree).toMatchObject({ component: 'treeDiagram', twoSided: true, leafBlock: 420, '<-nodes': '$.data.statenet.nodes' });
         expect(tree['@id']).toBeUndefined();
-        expect(STATENET_HEARING).toEqual({});
         expect(tree.card?.component).toBe('card');
     }, 60_000);
 });

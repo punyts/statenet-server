@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **The route tests read the editor's page.** They read the editor and the running page from their HTML
+  (`appPageOf`) instead of `/assets/editor.json` and the shell. Tests: `agentRoutes`, `inspectRoutes`,
+  `sitePages`, `statenet`.
 - **The screens board page's test follows its logic.** It checks the canvas and board linked to the board's data and
   the page's `boardStep` and `boardShown` computes. Test: `src/screens/ScreensPage.test.ts`.
 - **Statenet's page test checks the tree is heard by the page's own logic.** It no longer expects ids the page script

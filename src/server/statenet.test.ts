@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { generateKeyPair, startRelayNode } from '@punyts/statenet';
 import type { RelayNode } from '@punyts/statenet';
-import { SecretBox } from '@punyts/statenet/edge';
+import { appPageOf, EDITOR_INPUTS, SecretBox } from '@punyts/statenet/edge';
 import { startStatenetAggregate, StatenetAuthority } from '@punyts/statenet/node';
 import type { StatenetAggregate } from '@punyts/statenet/node';
 import { aggregateStorage, PgAuthorityKeys, PgDirectory } from '@punyts/statenet-pg';
@@ -272,7 +272,11 @@ describe('several Magnetic servers on one database', () => {
 
     it("should make a person's editor again after a deploy at one server while the old one is open at the other", async () => {
         // Arrange: alice's editor, open at server one, and a deploy that shipped a new editor
-        const editorAt = async (at: RunningPgEdge): Promise<{ id: string; fallback?: boolean }> => (await fetch(`${at.origin}/assets/editor.json`, { headers: { Cookie: cookie } })).json() as Promise<{ id: string; fallback?: boolean }>;
+        const host = await newApp(one, 'editor-host');
+        const editorAt = async (at: RunningPgEdge): Promise<{ id: string; fallback: boolean }> => {
+            const { data } = appPageOf(await (await fetch(`${at.origin}/edit/${host.id}`, { headers: { Cookie: cookie } })).text());
+            return { id: data[EDITOR_INPUTS.editorId] as string, fallback: data[EDITOR_INPUTS.noNotice] !== true };
+        };
         const before = await editorAt(one);
         const old = (await (await one.workspaces.get(aliceId)).parts.findById('apps', before.id)) as UiPart<'apps'>;
         const view = await viewAt(one, old);
@@ -282,7 +286,7 @@ describe('several Magnetic servers on one database', () => {
         const after = await editorAt(two);
 
         // Assert
-        expect(after.fallback).toBeUndefined();
+        expect(after.fallback).toBe(false);
         expect(after.id).not.toBe(before.id);
         view.ws.close();
     });

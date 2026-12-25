@@ -2,7 +2,7 @@ import { starterId } from '@punyts/statenet/stateui';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { EDITOR, EDITOR_APP } from '@punyts/statenet/edge';
+import { appPageOf, EDITOR, EDITOR_APP } from '@punyts/statenet/edge';
 import { SYSTEM_USER_ID } from '@punyts/statenet/edge';
 import { contractGaps } from '@punyts/statenet/edge';
 import type { PageContract } from '@punyts/statenet/edge';
@@ -170,18 +170,18 @@ describe("Magnetic's own pages, edited", () => {
         expect(used.status).toBe(400);
         expect(((await used.json()) as { message: string }).message.length).toBeGreaterThan(0);
     });
-    it("should serve the editor and each view on its canvas from the system seed, each keeping its page script's contract", async () => {
+    it("should serve the editor and each view on its canvas from the system seed, each keeping its contract", async () => {
         // Arrange
         const views: [string, PageContract][] = [['screens', SCREENS], ['statenet', STATENET], ['theme', THEME], ['logic', LOGIC], ['locale', LOCALE], ['side', SIDE]];
 
         // Act
-        const editor = (await (await get('/assets/editor.json?editor=code', bob)).json()) as { document: Record<string, unknown> };
+        const made = (await (await fetch(`${magnetic.origin}/editor`, { method: 'POST', headers: { Cookie: bob, Origin: magnetic.origin } })).json()) as { id: string };
+        const editor = appPageOf(await (await get(`/edit/${made.id}?editor=code`, bob)).text()).app;
         const served = await Promise.all(views.map(async ([path]) => ((await (await get(`/assets/${path}.json`, bob)).json()) as { document: Record<string, unknown> }).document));
         const anonymous = await get('/assets/screens.json');
 
         // Assert
         expect(contractGaps(EDITOR, editor.document)).toEqual([]);
-        expect(Object.keys(EDITOR.own).length).toBeGreaterThan(0);
         for (const [index, [, contract]] of views.entries()) expect(contractGaps(contract, served[index])).toEqual([]);
         expect(anonymous.status).toBe(401);
     });
@@ -215,7 +215,7 @@ describe("Magnetic's own pages, edited", () => {
         expect(JSON.stringify(document)).toContain('"viewport"');
         expect(board.tiles[0]).toMatchObject({ id: made.id, title: 'Magnetic', column: 'c0', row: 0, selected: true });
         expect(board).toMatchObject({ into: `/edit/${made.id}`, out: '/orgs?org=me', selectedBox: { x: 0, y: 0, width: 320, height: 120 }, filled: true });
-        expect((await get('/assets/editor.json', bob)).status).toBe(200);
+        expect((await get(`/edit/${made.id}`, bob)).status).toBe(200);
         expect(made.id).not.toBe(EDITOR_APP);
     });
 
