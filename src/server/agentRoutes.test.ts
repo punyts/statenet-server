@@ -191,11 +191,9 @@ describe('Agent turns', () => {
         expect(await chosen.json()).toEqual({ mode: 'dark', motion: 'system', language: 'de', persona: '', personas: [] });
         expect(editor).toContain('<html lang="de" data-mode="dark" data-motion="system">');
         expect(editor).toContain('data-mode="dark" data-motion="system" data-locale="de"');
-        expect(editor).toContain('<script type="module" src="/assets/settings.js"></script>');
         expect(appPageOf(editor).data[EDITOR_INPUTS.pageLanguage]).toBe('de');
         expect(unknown.status).toBe(400);
         expect(signIn).toContain('<html lang="fr" data-mode="system" data-motion="system">');
-        expect(signIn).not.toContain('/assets/settings.js');
         expect(signIn).toContain('Se connecter à Magnetic');
     });
 
@@ -297,6 +295,21 @@ describe('Agent turns', () => {
         expect(stream.headers.get('content-type')).toMatch(/^text\/event-stream/);
         expect(looks()[0]).toMatchObject({ mode: 'system', motion: 'system' });
         expect(looks()[1]).toMatchObject({ mode: 'system', motion: 'reduced' });
+    });
+
+    it("should end the person's settings streams when a page switches the persona, so each opens again with its cookie", async () => {
+        // Arrange
+        const stream = await fetch(`${magnetic.origin}/settings/person/events`, { headers: { Cookie: alice } });
+        const reader = (stream.body as ReadableStream<Uint8Array>).getReader();
+        await reader.read();
+
+        // Act
+        await fetch(`${magnetic.origin}/settings/person`, { method: 'POST', headers: { Cookie: alice, Origin: magnetic.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ persona: '' }) });
+        let done = false;
+        while (!done) done = (await reader.read()).done;
+
+        // Assert
+        expect(done).toBe(true);
     });
 
     it('should open an own app in the running page and the editor beside its test run, each taking the zoom chords', async () => {

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **A persona switch ends the person's settings streams.** The route test opens a stream and switches the persona,
+  and the stream ends; the pages no longer carry `/assets/settings.js`. Test: `src/server/agentRoutes.test.ts`.
 - **The Screens and Statenet page tests read the split pages.** The canvas and the board hold their own settings and
   the page no data; the canvas follows the view the editor binds by rules (6s). Tests:
   `src/screens/ScreensPage.test.ts`, `src/statenet/StatenetPage.test.ts`.
