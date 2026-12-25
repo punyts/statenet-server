@@ -35,7 +35,7 @@ describe("Statenet's page", () => {
         await test.drop();
     });
 
-    it("should serve a signed-in person the canvas around the tree, in every language, the tree heard by the page's own logic", async () => {
+    it("should serve a signed-in person the canvas around the tree, in every language, the tree bound to its data", async () => {
         // Act
         const anonymous = await fetch(`${magnetic.origin}/assets/statenet.json`);
         const served = await fetch(`${magnetic.origin}/assets/statenet.json`, { headers: { Cookie: alice } });
