@@ -6,7 +6,7 @@ import { SCREENS_KEYS } from '@punyts/statenet/edge';
 
 interface Logic {
     computes: Record<string, { run: string }>;
-    rules: Record<string, unknown>;
+    rules: Record<string, { do?: unknown }>;
 }
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
@@ -52,13 +52,16 @@ describe('The screens board page', () => {
         const home = body.document.screens.home;
         expect(Object.keys(home.locales ?? {}).sort()).toEqual(['de', 'es', 'fr']);
         const canvas = home.root.children?.[SCREENS_KEYS.canvas] as Node;
-        expect(canvas).toMatchObject({ component: 'viewport', '<-x': '$.data.screens.view.x', '<-y': '$.data.screens.view.y', '<-zoom': '$.data.screens.view.zoom', '<-inset': '$.data.screens.inset', '<-hand': '$.data.screens.hand' });
-        expect(canvas).toMatchObject({ '@id': 'canvas' });
-        expect(Object.keys(body.document.data)).toContain('screens');
+        // The page holds no data (6s): the canvas holds its own settings, and its logic follows the view the editor binds
+        expect(canvas).toMatchObject({ component: 'viewport', '@id': 'canvas', hand: false });
+        expect(canvas['<-x']).toBeUndefined();
+        expect(body.document.data ?? {}).toEqual({});
+        expect(body.document.logic.rules['shown_canvas_x']?.do).toEqual([{ command: 'set', target: '#canvas.x', value: '{{ $.work.screens.view.x }}' }]);
+        expect(body.document.logic.rules['heard_canvas_x']?.do).toEqual([{ command: 'set', target: '$.work.screens.view.x', value: '{{ #canvas.x }}' }]);
         expect(body.document.logic.computes['boardStep']?.run).toBe('$.components.embeddedApp.functions.boardStep');
         expect(body.document.logic.computes['boardShown']?.run).toBe('$.components.embeddedApp.functions.boardShown');
         const board = canvas.content as Node;
-        expect(board).toMatchObject({ component: 'board', key: 'id', columnField: 'column', orderField: 'row', bare: true, '<-records': '$.data.screens.tiles', '<-movable': '$.data.screens.names' });
+        expect(board).toMatchObject({ component: 'board', key: 'id', columnField: 'column', orderField: 'row', bare: true, records: [], movable: false });
         expect(board).toMatchObject({ '@id': 'board' });
         const card = (board.card as Node).children?.['tile'] as Node;
         expect(card.children?.['app']).toMatchObject({ component: 'embeddedApp', '<-live': '$row.live', '<-active': '$row.active', '<-appScreen': '$row.id' });

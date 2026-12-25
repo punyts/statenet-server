@@ -48,11 +48,12 @@ describe("Statenet's page", () => {
         const home = body.document.screens.home;
         expect(Object.keys(home.locales ?? {}).sort()).toEqual(['de', 'es', 'fr']);
         const canvas = home.root.children?.[STATENET_KEYS.canvas] as Node;
-        expect(canvas).toMatchObject({ component: 'viewport', '<-zoom': '$.data.statenet.view.zoom', '<-inset': '$.data.statenet.inset' });
+        // The page holds no data (6s): the canvas and the tree hold their own settings
+        expect(canvas).toMatchObject({ component: 'viewport', inset: { top: 0, right: 0, bottom: 0, left: 0 } });
+        expect(canvas['<-zoom']).toBeUndefined();
         expect(canvas).toMatchObject({ '@id': 'canvas' });
         const tree = canvas.content as Node;
-        expect(tree).toMatchObject({ component: 'treeDiagram', twoSided: true, leafBlock: 420, '<-nodes': '$.data.statenet.nodes' });
-        expect(tree['@id']).toBeUndefined();
+        expect(tree).toMatchObject({ component: 'treeDiagram', twoSided: true, leafBlock: 420, nodes: [] });
         expect(tree.card?.component).toBe('card');
     }, 60_000);
 });

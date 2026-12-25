@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **The Screens and Statenet page tests read the split pages.** The canvas and the board hold their own settings and
+  the page no data; the canvas follows the view the editor binds by rules (6s). Tests:
+  `src/screens/ScreensPage.test.ts`, `src/statenet/StatenetPage.test.ts`.
 - **The route tests read the editor's facts.** A blank app, the notice and the fallback editor are read from the
   facts (`blank`, `notice`), not the settings the editor's rules derive. Tests: `agentRoutes`, `inspectRoutes`,
   `statenet`.
