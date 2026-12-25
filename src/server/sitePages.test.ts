@@ -42,7 +42,7 @@ describe("A page's contract", () => {
         const document = { screens: { home: { root: { component: 'panel', children: { a: { component: 'button', '@id': kept } } } } } };
 
         // Act
-        const gaps = contractGaps({ ...EDITOR, own: {}, keys: ['a', 'b'] }, document);
+        const gaps = contractGaps({ ...EDITOR, keys: ['a', 'b'] }, document);
 
         // Assert
         expect(gaps).toEqual([...lost.map((id) => `No part has the id "${id}"`), 'No part is called "b"']);

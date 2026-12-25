@@ -51,7 +51,7 @@ real Claude API with `ANTHROPIC_API_KEY` from the root `.env`). Open `http://127
 ```bash
 npm run build
 npm test              # needs the test database; the route tests run over HTTP
-npm run test:browser  # the agent's browser and the editor in Chromium (src/server/*.browser.test.ts)
+npm run test:browser  # the agent's browser in Chromium (src/server/*.browser.test.ts)
 ```
 
 The tests serve Magnetic from `../magnetic` (`npm run clone:magnetic` in the workspace), or the product folder

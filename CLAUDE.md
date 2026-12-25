@@ -26,8 +26,8 @@ local database volume. No one has agent use for their own apps until they buy it
   `edgeTestDatabase()` (`src/testing/testDb.ts`); `roleDatabases` runs as the hosted roles. Every `startPgEdge` in a
   test serves Magnetic: `systemSeed: TEST_SYSTEM_SEED` (`src/testing/product.ts`, `../magnetic/seed`, cloned by the
   workspace's `npm run clone:magnetic`; `PUNYTS_TEST_PRODUCT` names another product folder).
-- `npm run test:browser`: `src/server/*.browser.test.ts` in Chromium (`editor.browser.test.ts` fails since before
-  stage 5c).
+- `npm run test:browser`: `src/server/*.browser.test.ts` in Chromium (the agent's browser); the editor is tested by the
+  workspace's `e2e/`.
 - The Playwright suite is the workspace's `e2e/` (`npm run e2e`, `npm run e2e:typecheck`): `e2e/server.mjs` starts
   the edge from this package's `dist`. CI is the workspace's `.github/workflows/ci.yml`.
 - Known slow under load (pass alone): `appRole`, `startEdge`, `writeTokens`, `sitePages`, `statenet`, `scim`, `admin`,

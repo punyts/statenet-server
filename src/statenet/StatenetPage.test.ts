@@ -16,6 +16,7 @@ interface Node {
     content?: Node;
     card?: Node;
     on?: Record<string, unknown>;
+    '@id'?: string;
 }
 
 describe("Statenet's page", () => {
