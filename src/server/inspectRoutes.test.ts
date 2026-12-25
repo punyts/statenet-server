@@ -72,7 +72,7 @@ describe("The editor's inspector routes", () => {
 
     let library: Library | undefined;
     /**
-     * What the editor page reads: a route of the server, or one the page computes itself (/assets/reads.js) from the
+     * What the editor page reads: a route of the server, or one the editor computes itself (its logic, stateui-app's reads) from the
      * document the live view holds, the app's source (`/source`) and the editor library, answered as a route would
      */
     const get = async (what: string, app = appId): Promise<{ status: number; body: Record<string, unknown> }> => {
