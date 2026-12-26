@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **The view route tests read as the page does.** `viewRoutes.test.ts` reads the Locale, Logic and Code views from the
+  live document, the source and the editor library, and checks `GET views/code` is refused; `blocksRoutes.test.ts`
+  reads the app's revision from `/source`.
 - **The org and SCIM tests read `builder` and `scimCounts`.** `orgSettings.test.ts` checks `builder` and
   `scim.test.ts` checks `scimCounts` where they checked `notBuilder`, `scimIsOn` and `scimIsOff`.
 - **The page tests read `opensOn`.** `sitePages.test.ts`, `orgSettings.test.ts` and `admin.test.ts` check the tab a

@@ -85,7 +85,8 @@ describe("The editor's blocks routes", () => {
 
     it("should make a theme preset the app's default theme and bind a library dataset once, by the name the library's screens read, with the columns a table takes from it", async () => {
         // Arrange
-        const start = (await get('logic')).body['revision'] as number;
+        // The app's revision, as the page holds it from the app's source
+        const start = ((await (await fetch(`${magnetic.origin}/edit/${appId}/source`, { headers: { Cookie: alice } })).json()) as { revision: number }).revision;
 
         // Act
         const themed = await post({ layer: 'themes', name: 'nightOwl', revision: start });

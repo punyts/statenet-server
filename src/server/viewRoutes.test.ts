@@ -3,8 +3,8 @@ import type { Database } from '@punyts/statenet-pg';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EDITOR_MODELS } from '@punyts/statenet/edge';
-import { libraryOf, readScreen } from '@punyts/stateui-app/document';
-import type { EditorLibrary } from '@punyts/stateui-app/document';
+import { codePart, codeParts, libraryOf, localeInfo, logicInfo, readScreen } from '@punyts/stateui-app/document';
+import type { EditorLibrary, EditorSource, Library } from '@punyts/stateui-app/document';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
@@ -75,8 +75,39 @@ describe("The editor's view routes", () => {
         return { status: response.status, body: (await response.json()) as Record<string, any> };
     };
 
+    let library: Library | undefined;
+    /** What the editor page holds of an app: the editor library, the app's source and the assembled document of its live view */
+    const held = async (id = appId): Promise<{ library: Library; source: EditorSource; document: Record<string, unknown> }> => {
+        library ??= libraryOf((await (await fetch(`${magnetic.origin}/assets/editor-library.json`, { headers: { Cookie: alice } })).json()) as EditorLibrary);
+        const source = (await (await fetch(`${magnetic.origin}/edit/${id}/source`, { headers: { Cookie: alice } })).json()) as EditorSource;
+        const views = (await magnetic.workspaces.get(aliceId)).instanceViews;
+        const document = (await views.message((await views.find(id)) as never, 'attach')).document as Record<string, unknown>;
+        return { library, source, document };
+    };
+    /** The Logic view's read as the page makes it (editor-all-stateui.md 6x): the units from what it holds, the rest from `GET logic` */
+    const readLogic = async (): Promise<Answer> => {
+        const run = await get('logic');
+        const { library: ready, source, document } = await held();
+        return { status: run.status, body: { revision: source.revision, ...logicInfo(document, source.body, ready.shapes, run.body['failures'] ?? {}), connections: run.body['connections'], functions: run.body['functions'] } };
+    };
+    /** The Locale view's read as the page makes it */
+    const readLocale = async (id: string): Promise<Record<string, any>> => {
+        const { library: ready, source, document } = await held(id);
+        return { revision: source.revision, ...localeInfo(document, source.body, ready.locale) };
+    };
+
+    /** The Code pane's read as the page makes it: `code` lists the parts, `code?kind=&name=` reads one (404 when there is none) */
+    const readCode = async (query: string): Promise<Answer> => {
+        const { source, document } = await held();
+        const asked = new URLSearchParams(query.split('?')[1] ?? '');
+        const kind = asked.get('kind');
+        if (kind === null) return { status: 200, body: { parts: codeParts(source) } };
+        const part = codePart(document, source, kind as never, asked.get('name') ?? '');
+        return part === undefined ? { status: 404, body: {} } : { status: 200, body: part as unknown as Record<string, any> };
+    };
+
     /** The app's revision now, as the page holds it */
-    const appAt = async (): Promise<number> => (await get('logic')).body['revision'] as number;
+    const appAt = async (): Promise<number> => (await held()).source.revision;
 
     beforeAll(async () => {
         magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice'], starter: 'none', browser: noBrowser, secretKey: 'a-test-secret-key-of-length' });
@@ -169,7 +200,7 @@ describe("The editor's view routes", () => {
 
     it('should list in the Logic view the functions a compute or an effect may run, with their schemas and no code', async () => {
         // Act
-        const answer = await get('logic');
+        const answer = await readLogic();
 
         // Assert
         const functions = answer.body['functions'] as { path: string; kind: string; summary: string; inputs: unknown }[];
@@ -182,11 +213,11 @@ describe("The editor's view routes", () => {
         // Arrange: a rule writing under a field the record lacks, so it fails each time a title changes
         const made = await post('logic', { unit: 'rules.breaks', revision: await appAt(), value: { when: { path: '$.data.notes.{id}.title' }, do: [{ command: 'set', target: '$.data.notes.{id}.extra.deep', value: 1 }] } });
         expect(made.status, JSON.stringify(made.body)).toBe(200);
-        const before = (await get('logic')).body['units'] as { name: string; failed?: string }[];
+        const before = (await readLogic()).body['units'] as { name: string; failed?: string }[];
 
         // Act: a title changed in the test run
         const set = await post('state', { path: '$.data.notes.n1.title', value: 'Broken' });
-        const after = (await get('logic')).body['units'] as { name: string; failed?: string }[];
+        const after = (await readLogic()).body['units'] as { name: string; failed?: string }[];
 
         // Assert: the failure is on that unit only, in the engine's words
         expect(set.status, JSON.stringify(set.body)).toBe(200);
@@ -378,11 +409,11 @@ describe("The editor's view routes", () => {
 
     it('should list the units with where each runs, move one to the browser, and refuse a guard there', async () => {
         // Arrange
-        const before = await get('logic');
+        const before = await readLogic();
 
         // Act
         const moved = await post('logic', { unit: 'rules.finish', revision: before.body['revision'], value: { when: { path: '$.data.notes.{id}.title' }, do: [{ command: 'set', target: '$.data.notes.{id}.done', value: false }], runs: 'browser' } });
-        const after = await get('logic');
+        const after = await readLogic();
         const guard = await post('logic', { unit: 'rules.keep', revision: after.body['revision'], value: { when: { path: '$.data.notes.{id}' }, do: [{ command: 'reject', value: 'no' }], runs: 'browser' } });
         const unsaid = await post('logic', { unit: 'rules.finish', remove: true });
         const worded = await post('logic', { unit: 'rules.finish', revision: String(after.body['revision']), remove: true });
@@ -398,19 +429,19 @@ describe("The editor's view routes", () => {
         // A unit of the app is written at the revision the person saw: none, or one that is not a number, is refused
         expect([unsaid.status, worded.status]).toEqual([400, 400]);
         expect(removed.status, JSON.stringify(removed.body)).toBe(200);
-        expect((await get('logic')).body['units']).toEqual([]);
+        expect((await readLogic()).body['units']).toEqual([]);
     });
 
     it('should write two units as one revision step, remove both the same way, and refuse five or a unit named twice', async () => {
         // Arrange
-        const before = await get('logic');
+        const before = await readLogic();
         const at = before.body['revision'] as number;
         const rule = (target: string) => ({ when: { path: '$.data.notes.{id}.title' }, do: [{ command: 'set', target, value: false }] });
         const five = ['a', 'b', 'c', 'd', 'e'].map((name) => ({ unit: `rules.${name}`, value: rule('$.data.notes.{id}.done') }));
 
         // Act
         const written = await post('logic', { revision: at, units: [{ unit: 'rules.first', value: rule('$.data.notes.{id}.done') }, { unit: 'rules.second', value: rule('$.data.notes.{id}.done') }] });
-        const listed = await get('logic');
+        const listed = await readLogic();
         const tooMany = await post('logic', { revision: written.body['appRevision'], units: five });
         const twice = await post('logic', { revision: written.body['appRevision'], units: [{ unit: 'rules.first', remove: true }, { unit: 'rules.first', remove: true }] });
         const both = await post('logic', { revision: written.body['appRevision'], units: [{ unit: 'rules.first', value: rule('$.data.notes.{id}.done') }], unit: 'rules.second' });
@@ -423,7 +454,7 @@ describe("The editor's view routes", () => {
         expect([tooMany.status, twice.status, both.status]).toEqual([400, 400, 400]);
         expect(removed.status, JSON.stringify(removed.body)).toBe(200);
         expect(removed.body['appRevision']).toBe(at + 2);
-        expect((await get('logic')).body['units']).toEqual(before.body['units']);
+        expect((await readLogic()).body['units']).toEqual(before.body['units']);
     });
 
     it("should make a connection and an endpoint through the Connections page's code, and answer it without a secret", async () => {
@@ -553,12 +584,10 @@ describe("The editor's view routes", () => {
         body['screens']['more']['locales']['fr']['children']['old'] = { _text: 'Vieux' };
         await parts.write('apps', 'words', body as never, stored.revision);
 
-        // Act
-        const response = await fetch(`${magnetic.origin}/edit/${wordsId}/views/locale`, { headers: { Cookie: alice } });
-        const answer = (await response.json()) as Record<string, any>;
+        // Act: the page's read, from the live document, the app's source and the library
+        const answer = await readLocale(wordsId);
 
         // Assert
-        expect(response.status).toBe(200);
         expect(answer).toMatchObject({ revision: await revision(), locale: 'en', localeSet: false, languages: ['de', 'fr'], library: ['de', 'es', 'fr'], linked: 1 });
         expect(answer['trees']).toEqual([
             { tree: 'app', title: '' },
@@ -618,7 +647,7 @@ describe("The editor's view routes", () => {
             });
             return { status: response.status, body: (await response.json()) as Record<string, any> };
         };
-        const readOf = async (id: string): Promise<Record<string, any>> => (await (await fetch(`${magnetic.origin}/edit/${id}/views/locale`, { headers: { Cookie: alice } })).json()) as Record<string, any>;
+        const readOf = readLocale;
 
         beforeAll(async () => {
             const created = await tool(tools, 'ui_app_create', {
@@ -872,17 +901,20 @@ describe("The editor's view routes", () => {
         expect(unknown.status).toBe(405);
     });
 
-    it('should list the parts of the app for the Code pane and read one with its Expanded', async () => {
-        // Arrange and Act
-        const listed = await get('code');
+    it("should list the parts of the app for the Code pane and read one with its Expanded in the page, from the app's source and the document", async () => {
+        // Arrange
+        const { source, document } = await held();
+
+        // Act
+        const listed = { body: { parts: codeParts(source) } as Record<string, any> };
         const themeName = (listed.body['parts'] as { kind: string; name: string }[]).find((part) => part.kind === 'theme')?.name ?? '';
-        const screen = await get('code?kind=screen&name=home');
-        const theme = await get(`code?kind=theme&name=${themeName}`);
-        const missing = await get('code?kind=screen&name=nope');
-        const badKind = await get('code?kind=nope&name=x');
+        const screen = { body: codePart(document, source, 'screen', 'home') as unknown as Record<string, any> };
+        const theme = { body: codePart(document, source, 'theme', themeName) as unknown as Record<string, any> };
+        const model = codePart(document, source, 'model', 'note');
+        const missing = codePart(document, source, 'screen', 'nope');
+        const old = await get('code');
 
         // Assert
-        expect(listed.status).toBe(200);
         expect(listed.body['parts']).toEqual(expect.arrayContaining([
             { kind: 'screen', name: 'home' },
             { kind: 'appLogic', name: 'logic' },
@@ -894,13 +926,16 @@ describe("The editor's view routes", () => {
         expect(screen.body['expanded']['root']['component']).toBe('panel');
         expect(theme.body['body']['@part']).toBeUndefined();
         expect(theme.body['body']['tokens']).toBeDefined();
-        expect(missing.status).toBe(404);
-        expect(badKind.status).toBe(400);
+        expect(theme.body['revision']).toBeGreaterThan(0);
+        expect(model?.expanded).toMatchObject({ fields: { title: { type: 'string' } } });
+        expect(missing).toBeUndefined();
+        // The pane's reads are the page's: the route answers only writes
+        expect(old.status).toBe(405);
     });
 
     it('should write a screen as edited through the node tool, its title too, and refuse a stale revision unless the part is as read', async () => {
         // Arrange
-        const read = await get('code?kind=screen&name=home');
+        const read = await readCode('code?kind=screen&name=home');
         const body = structuredClone(read.body['body']) as Record<string, any>;
         body['title'] = 'Start';
         body['root']['children']['more']['_title'] = 'Much more';
@@ -908,7 +943,7 @@ describe("The editor's view routes", () => {
 
         // Act
         const written = await post('code', { kind: 'screen', name: 'home', revision: read.body['revision'], body });
-        const after = await get('code?kind=screen&name=home');
+        const after = await readCode('code?kind=screen&name=home');
         const stale = await post('code', { kind: 'screen', name: 'home', revision: read.body['revision'], body });
         const same = await post('code', { kind: 'screen', name: 'home', revision: after.body['revision'], body });
         const moved = await post('code', { kind: 'screen', name: 'home', revision: read.body['revision'], base: after.body['body'], body: after.body['body'] });
@@ -928,14 +963,14 @@ describe("The editor's view routes", () => {
 
     it('should answer the problems of a refused write at their paths in the part, and write nothing', async () => {
         // Arrange
-        const read = await get('code?kind=screen&name=home');
+        const read = await readCode('code?kind=screen&name=home');
         const body = structuredClone(read.body['body']) as Record<string, any>;
         body['root']['children']['title']['component'] = 'noSuchComponent';
 
         // Act
         const refused = await post('code', { kind: 'screen', name: 'home', revision: read.body['revision'], body });
         const extra = await post('code', { kind: 'screen', name: 'home', revision: read.body['revision'], body: { ...read.body['body'], nope: 1 } });
-        const after = await get('code?kind=screen&name=home');
+        const after = await readCode('code?kind=screen&name=home');
 
         // Assert
         expect(refused.status).toBe(400);
@@ -947,11 +982,11 @@ describe("The editor's view routes", () => {
 
     it("should write the app's logic by unit, a theme by token and a model by field", async () => {
         // Arrange
-        const listed = await get('code');
+        const listed = await readCode('code');
         const themeName = (listed.body['parts'] as { kind: string; name: string }[]).find((part) => part.kind === 'theme')?.name ?? '';
-        const logic = await get('code?kind=appLogic&name=logic');
-        const theme = await get(`code?kind=theme&name=${themeName}`);
-        const model = await get('code?kind=model&name=note');
+        const logic = await readCode('code?kind=appLogic&name=logic');
+        const theme = await readCode(`code?kind=theme&name=${themeName}`);
+        const model = await readCode('code?kind=model&name=note');
         const logicBody = structuredClone(logic.body['body']) as Record<string, any>;
         const rule = { when: { path: '$.data.notes.{id}.title' }, do: [{ command: 'set', target: '$.data.notes.{id}.done', value: true }] };
         logicBody['rules'] = { ...(logicBody['rules'] ?? {}), codeMark: rule };
@@ -967,11 +1002,11 @@ describe("The editor's view routes", () => {
 
         // Assert
         expect(logicWritten.status).toBe(200);
-        expect((await get('code?kind=appLogic&name=logic')).body['body']['rules']['codeMark']).toEqual(rule);
+        expect((await readCode('code?kind=appLogic&name=logic')).body['body']['rules']['codeMark']).toEqual(rule);
         expect(themeWritten.status).toBe(200);
         expect(themeWritten.body['revision']).toBe(theme.body['revision'] + 1);
-        expect((await get(`code?kind=theme&name=${themeName}`)).body['body']['tokens']['radius']['md']).toBe('3px');
+        expect((await readCode(`code?kind=theme&name=${themeName}`)).body['body']['tokens']['radius']['md']).toBe('3px');
         expect(modelWritten.status).toBe(200);
-        expect((await get('code?kind=model&name=note')).body['body']['fields']['due']).toEqual({ type: 'date' });
+        expect((await readCode('code?kind=model&name=note')).body['body']['fields']['due']).toEqual({ type: 'date' });
     });
 });
