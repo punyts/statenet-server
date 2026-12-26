@@ -194,10 +194,10 @@ describe('SCIM provisioning per org', () => {
         expect(((await noDomain.json()) as { message: string }).message).toBe(SCIM_NEEDS_DOMAIN);
         expect(turnedOn.status).toBe(200);
         expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-        expect(again['$.data.org']).toMatchObject({ scimBaseUrl: `${magnetic.origin}/scim/v2/${orgId}`, scimOn: true, scimIsOn: true, scimIsOff: false });
+        expect(again['$.data.org']).toMatchObject({ scimBaseUrl: `${magnetic.origin}/scim/v2/${orgId}`, scimOn: true, scimCounts: expect.stringMatching(/\S/) });
         expect(JSON.stringify(again)).not.toContain(token);
         // An admin sees that SCIM is on, but not its token or its switch
-        expect(adminPage['$.data.org']).toMatchObject({ scimOn: true, scimIsOn: false, scimCounts: '' });
+        expect(adminPage['$.data.org']).toMatchObject({ scimOn: true, scimCounts: '' });
         expect(config.status).toBe(200);
         expect(config.headers.get('content-type')).toContain('application/scim+json');
         expect(((await config.json()) as { patch: { supported: boolean } }).patch.supported).toBe(true);
@@ -466,6 +466,6 @@ describe('SCIM provisioning per org', () => {
         expect(groups.find((group) => group.name === 'Support')?.scim).toBeUndefined();
         expect(groups.find((group) => group.name === 'Field Ops')).toBeDefined();
         expect(await magnetic.orgs.role(orgId, kimId)).toBe('builder');
-        expect(page['$.data.org']).toMatchObject({ scimOn: false, scimIsOn: false, scimIsOff: true });
+        expect(page['$.data.org']).toMatchObject({ scimOn: false, scimCounts: '' });
     });
 });

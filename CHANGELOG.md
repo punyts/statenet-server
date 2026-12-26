@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **The org and SCIM tests read `builder` and `scimCounts`.** `orgSettings.test.ts` checks `builder` and
+  `scim.test.ts` checks `scimCounts` where they checked `notBuilder`, `scimIsOn` and `scimIsOff`.
 - **The page tests read `opensOn`.** `sitePages.test.ts`, `orgSettings.test.ts` and `admin.test.ts` check the tab a
   page opens on as `opensOn`.
 - **The org, billing and data tests check facts, not flags.** `orgSettings.test.ts` and `scim.test.ts` read

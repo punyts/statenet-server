@@ -197,7 +197,7 @@ describe('The org settings pages', () => {
         const bad = await post(`/settings/orgs/${orgId}`, bob, { do: 'makeApp', name: '123' });
 
         // Assert
-        expect(offered['$.data.org']).toMatchObject({ notBuilder: false });
+        expect(offered['$.data.org']).toMatchObject({ builder: true });
         expect(listOf(offered, '$.data.ownApps')).toContainEqual({ id: ownId, name: 'diary' });
         expect(made.status).toBe(200);
         expect(await nextOf(made)).toMatch(/^\/edit\/[0-9a-f-]{36}$/);
@@ -245,7 +245,7 @@ describe('The org settings pages', () => {
 
         // Assert
         expect(startOf(bobHtml)).toBe('home');
-        expect(bobData['$.data.org']).toMatchObject({ under: 'You are a builder here.', notBuilder: false });
+        expect(bobData['$.data.org']).toMatchObject({ under: 'You are a builder here.', builder: true });
         expect(listOf(bobData, '$.data.changeable')).toEqual([]);
         expect(bobData['$.data.audit']).toBeUndefined();
         expect(bobData['$.data.domains']).toBeUndefined();
