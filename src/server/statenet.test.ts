@@ -321,10 +321,20 @@ describe('several Magnetic servers on one database', () => {
         await tool(atOne, 'ui_app_create', { name: 'habits-app', data: { habits: { dataset: 'habits' } }, home: { component: 'panel', children: { kept: { component: 'stat', _label: 'Kept', value: 0 } } } });
         await tool(atOne, 'ui_preview', { app: 'habits-app' });
         const view = await viewAt(two, (await services.parts.findByName('apps', 'habits-app')) as UiPart<'apps'>);
+        const servicesTwo = await two.workspaces.get(aliceId);
+        // Server two hears the model change through the database's notice, a moment after server one answers
+        const heard = new Promise<void>((resolve) => {
+            const stop = servicesTwo.onPartChange((kind, name) => {
+                if (kind !== 'models' || name !== 'habit') return;
+                stop();
+                resolve();
+            });
+        });
         await tool(atOne, 'ui_model_write', { model: 'habit', expectedRevision: 1, operations: [{ op: 'set', field: 'short', type: 'string' }] });
+        await heard;
 
         // Act: a write at each server, so the dataset moves to two and back
-        const atTwo = await tool(two.toolsOf(await two.workspaces.get(aliceId)), 'ui_data_write', { dataset: 'habits', operations: [{ op: 'set', path: 'h2.short', value: 'Walk' }] });
+        const atTwo = await tool(two.toolsOf(servicesTwo), 'ui_data_write', { dataset: 'habits', operations: [{ op: 'set', path: 'h2.short', value: 'Walk' }] });
         const atOneAgain = await tool(atOne, 'ui_data_write', { dataset: 'habits', operations: [{ op: 'set', path: 'h1.short', value: 'Water' }] });
 
         // Assert
