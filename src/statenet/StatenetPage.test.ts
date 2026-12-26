@@ -50,7 +50,7 @@ describe("Statenet's page", () => {
         const canvas = home.root.children?.[STATENET_KEYS.canvas] as Node;
         // The page holds no data (6s): the canvas and the tree hold their own settings
         expect(canvas).toMatchObject({ component: 'viewport', inset: { top: 0, right: 0, bottom: 0, left: 0 } });
-        expect(canvas['<-zoom']).toBeUndefined();
+        expect(canvas).not.toHaveProperty(['<-zoom']);
         expect(canvas).toMatchObject({ '@id': 'canvas' });
         const tree = canvas.content as Node;
         expect(tree).toMatchObject({ component: 'treeDiagram', twoSided: true, leafBlock: 420, nodes: [] });

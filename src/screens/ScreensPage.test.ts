@@ -54,7 +54,7 @@ describe('The screens board page', () => {
         const canvas = home.root.children?.[SCREENS_KEYS.canvas] as Node;
         // The page holds no data (6s): the canvas holds its own settings, and its logic follows the view the editor binds
         expect(canvas).toMatchObject({ component: 'viewport', '@id': 'canvas', hand: false });
-        expect(canvas['<-x']).toBeUndefined();
+        expect(canvas).not.toHaveProperty(['<-x']);
         expect(body.document.data ?? {}).toEqual({});
         expect(body.document.logic.rules['shown_canvas_x']?.do).toEqual([{ command: 'set', target: '#canvas.x', value: '{{ $.work.screens.view.x }}' }]);
         expect(body.document.logic.rules['heard_canvas_x']?.do).toEqual([{ command: 'set', target: '$.work.screens.view.x', value: '{{ #canvas.x }}' }]);
