@@ -89,7 +89,7 @@ describe('The admin pages over HTTP', () => {
         const page = await data('/admin', admin);
 
         // Assert
-        expect(page['$.data.admin']).toMatchObject({ section: 'overview', people: '3', openFeedback: '1', agentThisMonth: '$0.00 of $100.00' });
+        expect(page['$.data.admin']).toMatchObject({ opensOn: 'overview', people: '3', openFeedback: '1', agentThisMonth: '$0.00 of $100.00' });
     });
 
     it('should list open feedback and mark it done and open again, by form and by request effect', async () => {
@@ -107,7 +107,7 @@ describe('The admin pages over HTTP', () => {
         expect((open['$.data.feedback']?.[id] as { note: string }).note).toContain('in sales · phone');
         expect(done.headers.get('location')).toBe('/admin/feedback?status=open&done=done');
         expect(after['$.data.feedback']).toEqual({});
-        expect(after['$.data.admin']).toMatchObject({ section: 'feedback', notice: 'Marked done.', status: 'open', statusNow: 'open', back: '/admin/feedback?status=open' });
+        expect(after['$.data.admin']).toMatchObject({ opensOn: 'feedback', notice: 'Marked done.', status: 'open', statusNow: 'open', back: '/admin/feedback?status=open' });
         expect(Object.keys(all['$.data.feedback'] ?? {})).toEqual([id]);
         expect(all['$.data.admin']).toMatchObject({ status: 'all', kind: 'bug' });
         expect(await effect.json()).toEqual({ next: '/admin/feedback?status=all&kind=bug&done=done' });
@@ -129,7 +129,7 @@ describe('The admin pages over HTTP', () => {
         // Assert
         expect(refused.status).toBe(400);
         expect(given.headers.get('location')).toBe(`/admin/people?gave=${carolId}&dollars=2.5`);
-        expect(page['$.data.admin']).toMatchObject({ section: 'people', notice: 'Gave carol $2.50 of agent use.' });
+        expect(page['$.data.admin']).toMatchObject({ opensOn: 'people', notice: 'Gave carol $2.50 of agent use.' });
         expect(Object.values(page['$.data.people'] ?? {}).map((row) => (row as { name: string }).name)).toEqual(['alice', 'bob', 'carol']);
         expect(page['$.data.people']?.[carolId]).toMatchObject({ given: '$2.50', used: '$0.00', left: '$2.50' });
         expect(refusedAsEffect.status).toBe(400);
@@ -155,7 +155,7 @@ describe('The admin pages over HTTP', () => {
         const signInPage = await (await fetch(`${magnetic.origin}/signin`)).text();
 
         // Assert
-        expect(before['$.data.admin']).toMatchObject({ section: 'settings', siteName: 'Magnetic', siteOperator: '' });
+        expect(before['$.data.admin']).toMatchObject({ opensOn: 'settings', siteName: 'Magnetic', siteOperator: '' });
         expect(privacyBefore.status).toBe(404);
         expect(await saved.json()).toEqual({ next: '/admin/settings?done=saved' });
         expect(refused.status).toBe(400);

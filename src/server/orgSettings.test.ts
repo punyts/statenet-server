@@ -124,7 +124,7 @@ describe('The org settings pages', () => {
         expect(org.status).toBe(200);
         expect(org.headers.get('content-security-policy')).toContain("default-src 'none'");
         expect(startOf(html)).toBe('owner');
-        expect(data['$.data.org']).toMatchObject({ title: 'Acme & Co', under: 'You are an owner here.', section: 'people' });
+        expect(data['$.data.org']).toMatchObject({ title: 'Acme & Co', under: 'You are an owner here.', opensOn: 'people' });
         expect(listOf(data, '$.data.inviteRoles').map((option) => option['id'])).toEqual(['owner', 'admin', 'builder', 'member']);
         expect(listOf(data, '$.data.audit').map((event) => event['what'])).toContain('org.created');
     });
@@ -161,7 +161,7 @@ describe('The org settings pages', () => {
         expect(used.status).toBe(404);
         expect(promoted.status).toBe(200);
         expect(promotedNext).toBe(`/settings/orgs/${orgId}?done=people`);
-        expect(saved['$.data.org']).toMatchObject({ notice: 'Saved.', section: 'people' });
+        expect(saved['$.data.org']).toMatchObject({ notice: 'Saved.', opensOn: 'people' });
         expect(await magnetic.orgs.role(orgId, bobId)).toBe('builder');
     });
 

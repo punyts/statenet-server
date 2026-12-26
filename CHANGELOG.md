@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **The page tests read `opensOn`.** `sitePages.test.ts`, `orgSettings.test.ts` and `admin.test.ts` check the tab a
+  page opens on as `opensOn`.
 - **The org, billing and data tests check facts, not flags.** `orgSettings.test.ts` and `scim.test.ts` read
   `ssoAvailable`, `scimOn` and the lists; `billing.test.ts` and `sharedData.test.ts` read the packs and the shared
   datasets.

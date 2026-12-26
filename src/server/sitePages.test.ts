@@ -97,7 +97,7 @@ describe("Magnetic's own pages, edited", () => {
         const refused = await get('/admin/pages', bob);
 
         // Assert
-        expect(data['$.data.admin']).toMatchObject({ section: 'pages' });
+        expect(data['$.data.admin']).toMatchObject({ opensOn: 'pages' });
         expect(Object.keys(data['$.data.pages'] as object)).toEqual(expect.arrayContaining(['magnetic-signin', 'magnetic-link', 'magnetic-home', 'magnetic-admin', 'magnetic-editor']));
         expect((data['$.data.pages'] as Record<string, { served: string }>)['magnetic-signin']?.served).toBe("Magnetic's own");
         expect(refused.status).toBe(404);
@@ -197,11 +197,11 @@ describe("Magnetic's own pages, edited", () => {
         const again = (await block('/', 'page-app-data', bob))['$.data.home'];
 
         // Assert
-        expect(first).toMatchObject({ tab: 'apps', tabNow: 'apps' });
+        expect(first).toMatchObject({ opensOn: 'apps' });
         expect(kept.status).toBe(200);
         expect(refused.status).toBe(400);
         expect(anonymous.status).toBe(401);
-        expect(again).toMatchObject({ tab: 'usage', tabNow: 'usage' });
+        expect(again).toMatchObject({ opensOn: 'usage' });
     });
 
     it("should copy each person's own editor from the seed, and list it first on their own board", async () => {
