@@ -1,9 +1,8 @@
 # Changelog
 
 ## Unreleased
-- **The dataset handover test waits for server two to hear the model change.** Fix: server one answers its model
-  write before the database's notice reaches server two, whose cached model then refused the new field; CI failed on it
-  now and then. The test waits for server two's part change before writing there. Test:
+- **The dataset handover test writes the new field at once again.** It waited for server two to hear the model
+  change; statenet now reads a model again before refusing records against an older read of it. Test:
   `src/server/statenet.test.ts`.
 - **The view route tests read as the page does.** `viewRoutes.test.ts` reads the Locale, Logic and Code views from the
   live document, the source and the editor library, and checks `GET views/code` is refused; `blocksRoutes.test.ts`
