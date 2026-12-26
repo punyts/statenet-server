@@ -232,7 +232,6 @@ describe('Buying and leasing a pack', () => {
         const data = await packPage();
 
         // Assert
-        expect(data['$.data.billing']).toMatchObject({ hasPacks: true });
         expect(Object.values(data['$.data.packs'] ?? {})).toEqual([
             { id: 'r0', title: 'People, leased', price: '$3.00 / year', status: 'For lease' },
             { id: 'r1', title: 'People, sold', price: '€9.00', status: 'For sale' }

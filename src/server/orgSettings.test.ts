@@ -124,7 +124,7 @@ describe('The org settings pages', () => {
         expect(org.status).toBe(200);
         expect(org.headers.get('content-security-policy')).toContain("default-src 'none'");
         expect(startOf(html)).toBe('owner');
-        expect(data['$.data.org']).toMatchObject({ title: 'Acme & Co', under: 'You are an owner here.', section: 'people', noInvited: true, noScimToken: true });
+        expect(data['$.data.org']).toMatchObject({ title: 'Acme & Co', under: 'You are an owner here.', section: 'people' });
         expect(listOf(data, '$.data.inviteRoles').map((option) => option['id'])).toEqual(['owner', 'admin', 'builder', 'member']);
         expect(listOf(data, '$.data.audit').map((event) => event['what'])).toContain('org.created');
     });
@@ -161,7 +161,7 @@ describe('The org settings pages', () => {
         expect(used.status).toBe(404);
         expect(promoted.status).toBe(200);
         expect(promotedNext).toBe(`/settings/orgs/${orgId}?done=people`);
-        expect(saved['$.data.org']).toMatchObject({ notice: 'Saved.', noNotice: false, section: 'people' });
+        expect(saved['$.data.org']).toMatchObject({ notice: 'Saved.', section: 'people' });
         expect(await magnetic.orgs.role(orgId, bobId)).toBe('builder');
     });
 
@@ -197,7 +197,7 @@ describe('The org settings pages', () => {
         const bad = await post(`/settings/orgs/${orgId}`, bob, { do: 'makeApp', name: '123' });
 
         // Assert
-        expect(offered['$.data.org']).toMatchObject({ notBuilder: false, noOwnApps: false });
+        expect(offered['$.data.org']).toMatchObject({ notBuilder: false });
         expect(listOf(offered, '$.data.ownApps')).toContainEqual({ id: ownId, name: 'diary' });
         expect(made.status).toBe(200);
         expect(await nextOf(made)).toMatch(/^\/edit\/[0-9a-f-]{36}$/);
@@ -245,13 +245,14 @@ describe('The org settings pages', () => {
 
         // Assert
         expect(startOf(bobHtml)).toBe('home');
-        expect(bobData['$.data.org']).toMatchObject({ under: 'You are a builder here.', notBuilder: false, noRoleForm: true });
+        expect(bobData['$.data.org']).toMatchObject({ under: 'You are a builder here.', notBuilder: false });
+        expect(listOf(bobData, '$.data.changeable')).toEqual([]);
         expect(bobData['$.data.audit']).toBeUndefined();
         expect(bobData['$.data.domains']).toBeUndefined();
         expect(refused.status).toBe(403);
         expect(await messageOf(refused)).toBe('Your role in the org does not allow this.');
         expect(refusedForm.status).toBe(403);
-        expect(dataOf(await refusedForm.text())['$.data.org']).toMatchObject({ error: 'Your role in the org does not allow this.', noError: false });
+        expect(dataOf(await refusedForm.text())['$.data.org']).toMatchObject({ error: 'Your role in the org does not allow this.' });
         expect(stranger.status).toBe(404);
     });
 
@@ -332,7 +333,7 @@ describe('The org settings pages', () => {
         expect(startOf(ownerHtml)).toBe('owner');
         expect(startOf(adminHtml)).toBe('admin');
         // This server has no secret key: no SSO to set up
-        expect(ownerPage['$.data.org']).toMatchObject({ noSso: true, hasSso: false, ownerSso: '1', requireSso: true });
+        expect(ownerPage['$.data.org']).toMatchObject({ ssoAvailable: false, ownerSso: '1', requireSso: true });
         expect(adminPage['$.data.org']).toMatchObject({ ownerSso: '', requireSso: true, spendLine: '$0.00 spent; no org budget.' });
         expect(adminPage['$.data.spend']).toEqual({});
         // On until an admin unticks it: the admin's change below leaves it off

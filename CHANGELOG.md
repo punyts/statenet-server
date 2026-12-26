@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **The org, billing and data tests check facts, not flags.** `orgSettings.test.ts` and `scim.test.ts` read
+  `ssoAvailable`, `scimOn` and the lists; `billing.test.ts` and `sharedData.test.ts` read the packs and the shared
+  datasets.
 - **A persona switch ends the person's settings streams.** The route test opens a stream and switches the persona,
   and the stream ends; the pages no longer carry `/assets/settings.js`. Test: `src/server/agentRoutes.test.ts`.
 - **The Screens and Statenet page tests read the split pages.** The canvas and the board hold their own settings and

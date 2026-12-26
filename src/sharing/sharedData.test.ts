@@ -82,7 +82,6 @@ describe("An app reading another owner's dataset through a share", () => {
         const again = await post('alice', { w: people['alice']?.id ?? '', do: 'share', dataset: 'price-list', to: 'bob@example.test' });
         expect(again.text).toContain('price-list is already shared with bob');
         const bobsPage = await (await fetch(`${magnetic.origin}/settings/data`, { headers: { cookie: people['bob']?.cookie ?? '' } })).text();
-        expect(bobsPage).toContain('"hasTheirs":true');
         expect(bobsPage).toContain('"dataset":"price-list","owner":"alice (alice@example.test)"');
         expect(bobsPage).toContain(JSON.stringify(JSON.stringify({ owner: people['alice']?.id, dataset: 'price-list' })));
         // Shared by me lists it too, as every grant
