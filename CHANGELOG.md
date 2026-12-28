@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- **`assets load --prune` removes what a new conversion no longer has.** Each model and source of the same package
-  edition (its `source`) that the pack's bundles name and the folder lacks is taken out of the bundle, then removed as an
-  asset; another package's assets in a shared pack, and textures, stay. Test: `server/assets.test.ts`.
+- **`assets load --prune` removes what a new conversion no longer has.** Each asset of the pack (`<prefix>.<pack>.…`)
+  from the same package edition (its `source`) that the folder lacks is taken out of the bundles, then removed in writes of
+  50, so a load stopped after its bundles were written still finds them; another package's assets in a shared pack, and textures, stay. Test: `server/assets.test.ts`.
 
 - **Host tasks join the mesh.** `org` and `assets` commands started with `--mesh-port` (hosted: `EDGE_MESH_PORT` and
   `EDGE_RELAYS`) run their edge as a node of the statenet, so their saves reach the aggregate; before, a hosted grant

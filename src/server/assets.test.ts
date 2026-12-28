@@ -130,7 +130,7 @@ describe('The asset routes and the asset load', () => {
         await rm(other, { recursive: true, force: true });
 
         // Assert
-        expect(lines).toContain('synty.darkFantasy.bundle: removed 1 the folder no longer has');
+        expect(lines).toContain('darkFantasy: removed 1 the folder no longer has');
         expect(lines.find((line) => line.startsWith('loaded'))).toContain('1 removed');
         expect(await services.parts.findByName('assets', 'synty.darkFantasy.cart')).toBeDefined();
         expect((await services.parts.findByName('bundles', 'synty.darkFantasy.bundle'))?.body).toMatchObject({ parts: { assets: ['synty.darkFantasy.cart', 'synty.darkFantasy.wagon'] } });

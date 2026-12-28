@@ -9,6 +9,9 @@ import type { HostTask } from './options.js';
 /** How many files are written between two flushes of the byte tier, so memory stays flat */
 export const ASSET_BATCH = 25;
 
+/** How many assets one removal writes: a write of assets takes at most 50 operations */
+const REMOVE_BATCH = 50;
+
 /** One file of a converter's manifest */
 interface ManifestEntry {
     readonly name: string;
@@ -109,8 +112,8 @@ export async function runHostTask(server: Pick<RunningEdge, 'orgs' | 'stores' | 
  * textures and models and `<prefix>.<pack>.sources` naming its sources, free with the pack's credit, written and
  * released. An asset already holding the same file and fields, and a bundle already naming the same assets, are left as
  * they are, so a second load, or another package of a shared pack, writes only what changed. A bundle keeps the assets
- * an earlier load named, unless `prune`: then a model or source it names that came from the same package edition (its
- * `source` is the manifest's) and that the folder no longer has is removed, from the bundle and as an asset. Another
+ * an earlier load named, unless `prune`: then each asset of the pack that came from the same package edition (its
+ * `source` is the manifest's) and that the folder no longer has is removed, from the bundles and as an asset. Another
  * package's assets in a shared pack, and textures, which carry no edition, stay
  */
 export async function loadAssets(services: StateUiServices, dir: string, manifest: AssetManifest, print: (line: string) => void, options: { readonly prune?: boolean } = {}): Promise<AssetLoad> {
@@ -157,13 +160,15 @@ export async function loadAssets(services: StateUiServices, dir: string, manifes
     let removed = 0;
     for (const [pack, names] of packs) {
         const title = pack === manifest.pack.name ? manifest.pack.title : titleOf(pack);
+        const gone = options.prune === true && manifest.pack.source !== undefined ? await leftovers(services, `${prefix}.${pack}.`, [...names.assets, ...names.sources], manifest.pack.source) : [];
+        const touched: string[] = [];
         for (const [suffix, assets, summary] of [
             ['bundle', names.assets, `The models and textures of ${title}`],
             ['sources', names.sources, `The original files of ${title}, kept as they were sent`]
         ] as const) {
             const name = `${prefix}.${pack}.${suffix}`;
-            const gone = options.prune === true && manifest.pack.source !== undefined ? await leftovers(services, name, assets, manifest.pack.source) : [];
-            if (assets.length === 0 && gone.length === 0) continue;
+            // a bundle this folder names nothing in is still rewritten when it names an asset to remove
+            if (assets.length === 0 && !namedBy(await services.parts.findByName('bundles', name)).some((each) => gone.includes(each))) continue;
             await writeBundle(services, name, {
                 title: suffix === 'bundle' ? title : `${title} sources`,
                 summary,
@@ -172,13 +177,17 @@ export async function loadAssets(services: StateUiServices, dir: string, manifes
                 gone,
                 ...(manifest.pack.credit !== undefined && { credit: manifest.pack.credit })
             });
-            // out of the bundle first, so its release names none of them; then the assets themselves
-            if (gone.length > 0) {
-                const result = await services.useCases.writeAssets.execute({ operations: gone.map((each) => ({ op: 'remove' as const, name: each })) });
-                if (result.kind !== 'written') throw new Error(`The assets ${name} no longer names were not removed: ${result.kind === 'invalid' ? result.errors.map((error) => error.message).join('; ') : result.error.message}`);
-                removed += gone.length;
-                print(`${name}: removed ${gone.length} the folder no longer has`);
-            }
+            touched.push(name);
+        }
+        // out of the bundles first, so their releases name none of them; then the assets themselves
+        for (let start = 0; start < gone.length; start += REMOVE_BATCH) {
+            const batch = gone.slice(start, start + REMOVE_BATCH);
+            const result = await services.useCases.writeAssets.execute({ operations: batch.map((each) => ({ op: 'remove' as const, name: each })) });
+            if (result.kind !== 'written') throw new Error(`The assets of ${pack} the folder no longer has were not removed: ${result.kind === 'invalid' ? result.errors.map((error) => error.message).join('; ') : result.error.message}`);
+            removed += batch.length;
+        }
+        if (gone.length > 0) print(`${pack}: removed ${gone.length} the folder no longer has`);
+        for (const name of touched) {
             await releaseOf(services, 'bundles', name);
             bundles.push(name);
         }
@@ -186,14 +195,17 @@ export async function loadAssets(services: StateUiServices, dir: string, manifes
     return { written, unchanged, removed, bundles };
 }
 
-/** The assets a bundle names that this load does not and that came from the same package edition */
-async function leftovers(services: StateUiServices, bundle: string, loaded: readonly string[], source: string): Promise<string[]> {
+/**
+ * The org's assets named `<prefix>.<pack>.…` that this load does not have and that came from the same package edition:
+ * found among all its assets, not through the bundles, so a load stopped after a bundle was written still finds them
+ */
+async function leftovers(services: StateUiServices, namePrefix: string, loaded: readonly string[], source: string): Promise<string[]> {
     const keep = new Set(loaded);
     const gone: string[] = [];
-    for (const each of namedBy(await services.parts.findByName('bundles', bundle))) {
-        if (keep.has(each)) continue;
-        const asset = await services.parts.findByName('assets', each);
-        if ((asset?.body as { source?: unknown } | undefined)?.source === source) gone.push(each);
+    for (const { name } of await services.parts.list('assets')) {
+        if (!name.startsWith(namePrefix) || keep.has(name)) continue;
+        const asset = await services.parts.findByName('assets', name);
+        if ((asset?.body as { source?: unknown } | undefined)?.source === source) gone.push(name);
     }
     return gone;
 }
