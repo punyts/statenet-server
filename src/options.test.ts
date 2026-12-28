@@ -29,7 +29,8 @@ describe('parseOptions', () => {
         expect(revoke.task).toEqual({ kind: 'org-revoke', publisher: 'synty', reader: 'geekshake' });
         expect(bytes.task).toEqual({ kind: 'org-bytes', slug: 'synty', bytes: 50 * 1024 ** 3 });
         expect(reset.task).toEqual({ kind: 'org-bytes', slug: 'synty', bytes: null });
-        expect(load).toMatchObject({ command: 'assets', task: { kind: 'assets-load', org: 'synty', dir: 'out/darkFantasy' }, product: '../magnetic' });
+        expect(load).toMatchObject({ command: 'assets', task: { kind: 'assets-load', org: 'synty', dir: 'out/darkFantasy', prune: false }, product: '../magnetic' });
+        expect(parseOptions(['assets', 'load', '--org', 'synty', '--prune', 'out/darkFantasy'], {}).task).toEqual({ kind: 'assets-load', org: 'synty', dir: 'out/darkFantasy', prune: true });
         expect(parseOptions([], {}).task).toBeUndefined();
         expect(() => parseOptions(['org', 'create', 'Synty', '--name', 'x'], {})).toThrow(UsageError);
         expect(() => parseOptions(['org', 'create', 'synty'], {})).toThrow(UsageError);

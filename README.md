@@ -46,7 +46,9 @@ reader org's workspace read the publisher's library and `org revoke` takes it ba
 many bytes of files the org keeps (`default` sets it back). `assets load --org <slug> <dir>` loads a converter's
 folder (`<dir>/manifest.json`): its sources, textures and models become released assets of the org, in batches, and
 each pack in it becomes the bundles `<prefix>.<pack>.bundle` and `<prefix>.<pack>.sources`, free with the pack's
-credit. Running it again writes only what changed.
+credit. Running it again writes only what changed; with `--prune` it also removes each model and source of the same
+package edition (its `source`) that the pack's bundles name and the folder no longer has, so a new conversion's
+leftovers go (textures carry no edition and stay).
 
 The server serves Magnetic's market (`@punyts/magnetic-market`, `withMagneticMarket`) at `/market` and installs
 its seed into the system owner beside the product's.

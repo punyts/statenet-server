@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -93,10 +93,10 @@ describe('The asset routes and the asset load', () => {
     it('should load a folder as released assets with one bundle per pack, and write nothing the second time', async () => {
         // Act
         lines.length = 0;
-        await runHostTask(edge, { kind: 'assets-load', org: 'synty', dir }, print);
+        await runHostTask(edge, { kind: 'assets-load', org: 'synty', dir, prune: false }, print);
         const first = lines.at(-1);
         lines.length = 0;
-        await runHostTask(edge, { kind: 'assets-load', org: 'synty', dir }, print);
+        await runHostTask(edge, { kind: 'assets-load', org: 'synty', dir, prune: false }, print);
         const second = lines.at(-1);
         const services = await edge.workspaces.get((await edge.orgs.bySlug('synty'))?.workspaceId as string);
         const bundle = await services.parts.findByName('bundles', 'synty.darkFantasy.bundle');
@@ -109,6 +109,31 @@ describe('The asset routes and the asset load', () => {
         expect(bundle?.body).toMatchObject({ parts: { assets: ['synty.darkFantasy.wagon'] }, terms: { licence: 'free', credit: 'Synty Studios' }, sources: ['POLYGON Dark Fantasy 1.4.1'] });
         expect(generic?.body).toMatchObject({ title: 'Generic', parts: { assets: ['synty.generic.wood'] } });
         expect(sources?.body).toMatchObject({ parts: { assets: ['synty.darkFantasy.src.wagonFbx'] } });
+    });
+
+    it('should remove with --prune what the same package no longer has, and keep another package\'s assets', async () => {
+        // Arrange
+        const services = await edge.workspaces.get((await edge.orgs.bySlug('synty'))?.workspaceId as string);
+        const manifest = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8')) as AssetManifest;
+        const other = await mkdtemp(join(tmpdir(), 'assets-other-'));
+        await mkdir(join(other, 'models'));
+        await writeFile(join(other, 'models', 'cart.glb'), glb());
+        await writeFile(join(other, 'manifest.json'), JSON.stringify({ pack: { ...manifest.pack, source: 'POLYGON Fantasy Kingdom 1.0' }, models: [{ name: 'synty.darkFantasy.cart', file: 'models/cart.glb', title: 'Cart', taxonomy: 'objects.props.furniture', pack: 'darkFantasy' }] }));
+        await runHostTask(edge, { kind: 'assets-load', org: 'synty', dir: other, prune: false }, print);
+        await writeFile(join(dir, 'manifest.json'), JSON.stringify({ ...manifest, models: [] }));
+
+        // Act
+        lines.length = 0;
+        await runHostTask(edge, { kind: 'assets-load', org: 'synty', dir, prune: true }, print);
+        await writeFile(join(dir, 'manifest.json'), JSON.stringify(manifest));
+        await runHostTask(edge, { kind: 'assets-load', org: 'synty', dir, prune: false }, print);
+        await rm(other, { recursive: true, force: true });
+
+        // Assert
+        expect(lines).toContain('synty.darkFantasy.bundle: removed 1 the folder no longer has');
+        expect(lines.find((line) => line.startsWith('loaded'))).toContain('1 removed');
+        expect(await services.parts.findByName('assets', 'synty.darkFantasy.cart')).toBeDefined();
+        expect((await services.parts.findByName('bundles', 'synty.darkFantasy.bundle'))?.body).toMatchObject({ parts: { assets: ['synty.darkFantasy.cart', 'synty.darkFantasy.wagon'] } });
     });
 
     it('should serve an asset to its org and to a granted reader, with ranges, and to no one else', async () => {

@@ -96,12 +96,12 @@ export type HostTask =
     | { readonly kind: 'org-create'; readonly slug: string; readonly name: string }
     | { readonly kind: 'org-grant' | 'org-revoke'; readonly publisher: string; readonly reader: string }
     | { readonly kind: 'org-bytes'; readonly slug: string; readonly bytes: number | null }
-    | { readonly kind: 'assets-load'; readonly org: string; readonly dir: string };
+    | { readonly kind: 'assets-load'; readonly org: string; readonly dir: string; readonly prune: boolean };
 
 const SLUG = /^[a-z0-9][a-z0-9-]{1,62}$/;
 
 /** The task of `org` or `assets` from its words and flags */
-function taskOf(command: 'org' | 'assets', words: readonly string[], name: string | undefined, org: string | undefined): HostTask {
+function taskOf(command: 'org' | 'assets', words: readonly string[], name: string | undefined, org: string | undefined, prune: boolean): HostTask {
     const [verb, ...rest] = words;
     const slug = (text: string | undefined, what: string): string => {
         if (text === undefined || !SLUG.test(text)) throw new UsageError(`${what} is an org slug: lower-case letters, digits and dashes`);
@@ -111,9 +111,9 @@ function taskOf(command: 'org' | 'assets', words: readonly string[], name: strin
         if (rest.length !== wanted) throw new UsageError(`Usage: statenet-server ${command} ${usage}`);
     };
     if (command === 'assets') {
-        if (verb !== 'load') throw new UsageError('Usage: statenet-server assets load --org <slug> <dir>');
-        count(1, 'load --org <slug> <dir>');
-        return { kind: 'assets-load', org: slug(org, '--org'), dir: rest[0] as string };
+        if (verb !== 'load') throw new UsageError('Usage: statenet-server assets load --org <slug> [--prune] <dir>');
+        count(1, 'load --org <slug> [--prune] <dir>');
+        return { kind: 'assets-load', org: slug(org, '--org'), dir: rest[0] as string, prune };
     }
     switch (verb) {
         case 'create':
@@ -160,10 +160,11 @@ Commands:
   org grant <publisher> <reader>
                          Let the reader org's workspace read the publisher org's library; org revoke takes it back
   org bytes <slug> <GiB> Let the org keep this many GiB of files (1 GiB unless set; "default" sets it back)
-  assets load --org <slug> <dir>
+  assets load --org <slug> [--prune] <dir>
                          Load a converter's output folder (<dir>/manifest.json, its sources, textures and
                          models) as assets of the org, released with one bundle per pack, then exit. Running it
-                         again writes only what changed. Needs --product
+                         again writes only what changed; --prune removes the models and sources of the same package
+                         that its bundles name and the folder no longer has. Needs --product
   relay-certificate      Make a key pair and a node certificate for a statenet-relay (--node-id), write them to
                          --out, and print the authority key the relay checks its parents with. Needs EDGE_SECRET_KEY
 
@@ -458,6 +459,7 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     const words: string[] = [];
     let name: string | undefined;
     let org: string | undefined;
+    let prune = false;
 
     let first = 0;
     if (argv[0] === 'serve' || argv[0] === 'migrate' || argv[0] === 'reindex' || argv[0] === 'seed-embeddings' || argv[0] === 'relay-certificate' || argv[0] === 'feedback' || argv[0] === 'aggregate' || argv[0] === 'org' || argv[0] === 'assets') {
@@ -599,6 +601,9 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
             case '--org':
                 org = value();
                 break;
+            case '--prune':
+                prune = true;
+                break;
             case '--report':
                 report = parseCategories(value());
                 break;
@@ -636,7 +641,7 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     const network = networkHost === undefined ? undefined : { host: networkHost, ...(tlsCert !== undefined && { tlsCert }), ...(tlsKey !== undefined && { tlsKey }) };
     const relay = { ...(region !== undefined && { region }), ...(group !== undefined && { group }), ...(meshUrl !== undefined && { endpoint: meshUrl }) };
     const statenet = meshPort === undefined ? undefined : { meshPort, ...(meshHost !== undefined && { meshHost }), ...(meshUrl !== undefined && { meshUrl }), ...(nodeId !== undefined && { nodeId }), ...(region !== undefined && { region }), ...(group !== undefined && { group }), ...(relays !== undefined && { relays }) };
-    const task = (command === 'org' || command === 'assets') && !help ? taskOf(command, words, name, org) : undefined;
+    const task = (command === 'org' || command === 'assets') && !help ? taskOf(command, words, name, org, prune) : undefined;
     if (task === undefined && !help && (name !== undefined || org !== undefined)) throw new UsageError('--name and --org are for org and assets');
     return { command, task, databaseUrl, migrate, appRole, aggregateRole, embedding, modelCache, coldBytes, dataDir, product, host, network, port, runtimePort, devUsers: flagUsers ?? envUsers, starter, agentBrowser, runtimeDir, publicOrigin, runtimeOrigin, linkedIn, secretKey, mail, mockProvider, mockAgent, model, models, effort, agentWeb, dailyBudget, internalOrg, internalBudget, admins, stripe, monthlyBudget, statenet, nodeId, out, relay, report, help };
 }

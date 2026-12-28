@@ -41,6 +41,8 @@ export interface AssetManifest {
 export interface AssetLoad {
     readonly written: number;
     readonly unchanged: number;
+    /** Assets of the same package the folder no longer has, removed with `prune` */
+    readonly removed: number;
     readonly bundles: readonly string[];
 }
 
@@ -90,8 +92,8 @@ export async function runHostTask(server: Pick<RunningEdge, 'orgs' | 'stores' | 
             const release = server.workspaces.retain(org.workspaceId);
             try {
                 const manifest = JSON.parse(await readFile(resolve(task.dir, 'manifest.json'), 'utf8')) as AssetManifest;
-                const loaded = await loadAssets(await server.workspaces.get(org.workspaceId), task.dir, manifest, print);
-                print(`loaded ${loaded.written} assets, ${loaded.unchanged} unchanged; bundles ${loaded.bundles.join(', ')}`);
+                const loaded = await loadAssets(await server.workspaces.get(org.workspaceId), task.dir, manifest, print, { prune: task.prune });
+                print(`loaded ${loaded.written} assets, ${loaded.unchanged} unchanged${task.prune ? `, ${loaded.removed} removed` : ''}; bundles ${loaded.bundles.join(', ')}`);
             } finally {
                 release();
             }
@@ -107,9 +109,11 @@ export async function runHostTask(server: Pick<RunningEdge, 'orgs' | 'stores' | 
  * textures and models and `<prefix>.<pack>.sources` naming its sources, free with the pack's credit, written and
  * released. An asset already holding the same file and fields, and a bundle already naming the same assets, are left as
  * they are, so a second load, or another package of a shared pack, writes only what changed. A bundle keeps the assets
- * an earlier load named
+ * an earlier load named, unless `prune`: then a model or source it names that came from the same package edition (its
+ * `source` is the manifest's) and that the folder no longer has is removed, from the bundle and as an asset. Another
+ * package's assets in a shared pack, and textures, which carry no edition, stay
  */
-export async function loadAssets(services: StateUiServices, dir: string, manifest: AssetManifest, print: (line: string) => void): Promise<AssetLoad> {
+export async function loadAssets(services: StateUiServices, dir: string, manifest: AssetManifest, print: (line: string) => void, options: { readonly prune?: boolean } = {}): Promise<AssetLoad> {
     const root = resolve(dir);
     const prefix = manifest.pack.prefix ?? manifest.pack.name;
     let written = 0;
@@ -150,33 +154,63 @@ export async function loadAssets(services: StateUiServices, dir: string, manifes
         }
     }
     const bundles: string[] = [];
+    let removed = 0;
     for (const [pack, names] of packs) {
         const title = pack === manifest.pack.name ? manifest.pack.title : titleOf(pack);
         for (const [suffix, assets, summary] of [
             ['bundle', names.assets, `The models and textures of ${title}`],
             ['sources', names.sources, `The original files of ${title}, kept as they were sent`]
         ] as const) {
-            if (assets.length === 0) continue;
             const name = `${prefix}.${pack}.${suffix}`;
+            const gone = options.prune === true && manifest.pack.source !== undefined ? await leftovers(services, name, assets, manifest.pack.source) : [];
+            if (assets.length === 0 && gone.length === 0) continue;
             await writeBundle(services, name, {
                 title: suffix === 'bundle' ? title : `${title} sources`,
                 summary,
                 sources: manifest.pack.source === undefined ? [] : [manifest.pack.source],
                 assets,
+                gone,
                 ...(manifest.pack.credit !== undefined && { credit: manifest.pack.credit })
             });
+            // out of the bundle first, so its release names none of them; then the assets themselves
+            if (gone.length > 0) {
+                const result = await services.useCases.writeAssets.execute({ operations: gone.map((each) => ({ op: 'remove' as const, name: each })) });
+                if (result.kind !== 'written') throw new Error(`The assets ${name} no longer names were not removed: ${result.kind === 'invalid' ? result.errors.map((error) => error.message).join('; ') : result.error.message}`);
+                removed += gone.length;
+                print(`${name}: removed ${gone.length} the folder no longer has`);
+            }
             await releaseOf(services, 'bundles', name);
             bundles.push(name);
         }
     }
-    return { written, unchanged, bundles };
+    return { written, unchanged, removed, bundles };
 }
 
-/** Writes a bundle naming the assets beside those it names already, unless it names them all with the same header */
-async function writeBundle(services: StateUiServices, name: string, bundle: { readonly title: string; readonly summary: string; readonly sources: readonly string[]; readonly assets: readonly string[]; readonly credit?: string }): Promise<void> {
+/** The assets a bundle names that this load does not and that came from the same package edition */
+async function leftovers(services: StateUiServices, bundle: string, loaded: readonly string[], source: string): Promise<string[]> {
+    const keep = new Set(loaded);
+    const gone: string[] = [];
+    for (const each of namedBy(await services.parts.findByName('bundles', bundle))) {
+        if (keep.has(each)) continue;
+        const asset = await services.parts.findByName('assets', each);
+        if ((asset?.body as { source?: unknown } | undefined)?.source === source) gone.push(each);
+    }
+    return gone;
+}
+
+/** The asset names a bundle's body lists */
+function namedBy(bundle: { readonly body: unknown } | undefined): string[] {
+    const named = (bundle?.body as { parts?: { assets?: unknown } } | undefined)?.parts?.assets;
+    return Array.isArray(named) ? named.filter((each): each is string => typeof each === 'string') : [];
+}
+
+/**
+ * Writes a bundle naming the assets beside those it names already, less `gone`, unless it names them all with the same
+ * header
+ */
+async function writeBundle(services: StateUiServices, name: string, bundle: { readonly title: string; readonly summary: string; readonly sources: readonly string[]; readonly assets: readonly string[]; readonly gone?: readonly string[]; readonly credit?: string }): Promise<void> {
     const current = await services.parts.findByName('bundles', name);
-    const named = (current?.body as { parts?: { assets?: unknown } } | undefined)?.parts?.assets;
-    const kept = Array.isArray(named) ? named.filter((each): each is string => typeof each === 'string') : [];
+    const kept = namedBy(current).filter((each) => !(bundle.gone ?? []).includes(each));
     const assets = [...kept, ...bundle.assets.filter((each) => !kept.includes(each))];
     const body = { title: bundle.title, summary: bundle.summary, sources: [...bundle.sources], parts: { assets }, terms: { licence: 'free', ...(bundle.credit !== undefined && { credit: bundle.credit }) } };
     if (current !== undefined) {
