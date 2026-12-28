@@ -253,8 +253,10 @@ async function main(): Promise<void> {
     // The libraries' and the edge's areas report to @punyts/core's reporter
     listenToLibraries('statenet-server', options.report, (line) => process.stderr.write(line));
     if (options.task !== undefined) {
-        // An edge on a free loopback port, with no listener anyone uses, for the stores and workspaces the task needs
+        // An edge on a free loopback port, with no listener anyone uses, for the stores and workspaces the task needs. On
+        // a mesh (hosted) it joins as its own node, so its saves reach the aggregate, the one writer of people's state
         const server = await startPgEdge({
+            ...(options.statenet !== undefined && { statenet: options.statenet }),
             database,
             systemSeed: product.seed,
             host: '127.0.0.1',

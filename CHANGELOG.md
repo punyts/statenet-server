@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Host tasks join the mesh.** `org` and `assets` commands started with `--mesh-port` (hosted: `EDGE_MESH_PORT` and
+  `EDGE_RELAYS`) run their edge as a node of the statenet, so their saves reach the aggregate; before, a hosted grant
+  failed with "permission denied for table namespace_head". Run on the host by the workspace's `infra/aws/host-task.mjs`.
+  Fix. Tests: none (checked by the hosted grant and the Dark Fantasy load).
+
 - **Host tasks start the edge without the seed owners.** The `org` and `assets` commands pass `installSeeds: false`,
   so they run while the server is up. Test: `src/server/assets.test.ts`.
 - **Byte collection keeps the bytes released parts name.** The workspace's byte states include `part_release` bodies
