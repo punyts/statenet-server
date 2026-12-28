@@ -371,7 +371,8 @@ describe("The editor's view routes", () => {
         const worded = await post('theme', { action: 'clone', theme: 'calm', to: 'calm-notes', revision: String(start) });
         const stale = await post('theme', { action: 'clone', theme: 'calm', to: 'calm-notes', revision: start - 1 });
         const cloned = await post('theme', { action: 'clone', theme: 'calm', to: 'calm-notes', revision: start });
-        const made = await post('theme', { action: 'create', theme: 'bold', preset: 'material', revision: cloned.body['appRevision'] });
+        // zinc names no presentation: material's links one from the theme org, which this edge does not install
+        const made = await post('theme', { action: 'create', theme: 'bold', preset: 'zinc', revision: cloned.body['appRevision'] });
         const again = await post('theme', { action: 'default', theme: 'bold', revision: cloned.body['appRevision'] });
         const chosen = await post('theme', { action: 'default', theme: 'bold', revision: made.body['appRevision'] });
         const themes = (await get('theme')).body['appThemes'] as string[];
