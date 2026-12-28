@@ -12,6 +12,7 @@ import { HELP_TEXT, parseOptions, UsageError } from './options.js';
 import { listenToLibraries } from '@punyts/statenet/edge';
 import { linkedInProvider } from '@punyts/statenet/edge';
 import { startPgEdge } from './backend.js';
+import { runHostTask } from './hostTasks.js';
 import { EMBEDDING_SOURCES, EmbeddingIndex, exportKnownEmbeddings, grantAggregateEmbeddings, hashEmbedder, loadKnownEmbeddings, localEmbedder, PART_SOURCE, queueAllRecords, readKnowledgeCorpus, workspaceSaves } from '@punyts/stateui-pg';
 import type { KnownEmbeddingsFile } from '@punyts/stateui-pg';
 import { SEED_OWNERS, seedEmbeddingsFileOf } from '@punyts/statenet';
@@ -251,6 +252,29 @@ async function main(): Promise<void> {
     });
     // The libraries' and the edge's areas report to @punyts/core's reporter
     listenToLibraries('statenet-server', options.report, (line) => process.stderr.write(line));
+    if (options.task !== undefined) {
+        // An edge on a free loopback port, with no listener anyone uses, for the stores and workspaces the task needs
+        const server = await startPgEdge({
+            database,
+            systemSeed: product.seed,
+            host: '127.0.0.1',
+            port: 0,
+            report: reporter.report,
+            devUsers: [],
+            starter: 'none',
+            installSeeds: false,
+            agentBrowser: false,
+            secretKey: await secretKey(),
+            agent: { make: magneticAgent({ model: new MockAgentModel() }), budgets: { monthly: 0 } }
+        });
+        try {
+            await runHostTask(server, options.task, (line) => process.stdout.write(`statenet-server: ${line}\n`));
+        } finally {
+            await server.stop();
+            await database.close();
+        }
+        return;
+    }
     if (options.mockAgent && !['127.0.0.1', '::1', 'localhost'].includes(options.host.toLowerCase())) {
         process.stderr.write('statenet-server: --mock-agent is only allowed on a loopback host\n');
         process.exitCode = 2;

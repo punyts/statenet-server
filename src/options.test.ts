@@ -14,6 +14,31 @@ describe('parseOptions', () => {
         expect(parseOptions(['seed-embeddings', '--embedding', 'local'], {})).toMatchObject({ command: 'seed-embeddings', embedding: 'local' });
     });
 
+    it('should read the org and assets tasks, refusing a bad slug, a missing name and stray words', () => {
+        // Act
+        const create = parseOptions(['org', 'create', 'synty', '--name', 'Synty Studios'], {});
+        const grant = parseOptions(['org', 'grant', 'synty', 'geekshake'], {});
+        const revoke = parseOptions(['org', 'revoke', 'synty', 'geekshake'], {});
+        const bytes = parseOptions(['org', 'bytes', 'synty', '50'], {});
+        const reset = parseOptions(['org', 'bytes', 'synty', 'default'], {});
+        const load = parseOptions(['assets', 'load', '--org', 'synty', 'out/darkFantasy', '--product', '../magnetic'], {});
+
+        // Assert
+        expect(create).toMatchObject({ command: 'org', task: { kind: 'org-create', slug: 'synty', name: 'Synty Studios' } });
+        expect(grant.task).toEqual({ kind: 'org-grant', publisher: 'synty', reader: 'geekshake' });
+        expect(revoke.task).toEqual({ kind: 'org-revoke', publisher: 'synty', reader: 'geekshake' });
+        expect(bytes.task).toEqual({ kind: 'org-bytes', slug: 'synty', bytes: 50 * 1024 ** 3 });
+        expect(reset.task).toEqual({ kind: 'org-bytes', slug: 'synty', bytes: null });
+        expect(load).toMatchObject({ command: 'assets', task: { kind: 'assets-load', org: 'synty', dir: 'out/darkFantasy' }, product: '../magnetic' });
+        expect(parseOptions([], {}).task).toBeUndefined();
+        expect(() => parseOptions(['org', 'create', 'Synty', '--name', 'x'], {})).toThrow(UsageError);
+        expect(() => parseOptions(['org', 'create', 'synty'], {})).toThrow(UsageError);
+        expect(() => parseOptions(['org', 'bytes', 'synty', 'lots'], {})).toThrow(UsageError);
+        expect(() => parseOptions(['assets', 'load', 'out'], {})).toThrow(UsageError);
+        expect(() => parseOptions(['migrate', 'extra'], {})).toThrow(UsageError);
+        expect(() => parseOptions(['--org', 'synty'], {})).toThrow(UsageError);
+    });
+
     it('should refuse a database URL that is not postgres', () => {
         expect(() => parseOptions(['--database-url', 'mysql://x/y'], {})).toThrow(UsageError);
     });

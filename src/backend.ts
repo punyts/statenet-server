@@ -2,8 +2,9 @@ import { createRequire } from 'node:module';
 import * as components from '@punyts/stateui-components';
 import { createFileByteStore } from '@punyts/statenet';
 import { magneticAgent } from '@punyts/magnetic-agent';
+import { MARKET_SEED_DIR, magneticMarket } from '@punyts/magnetic-market';
 import { startEdge } from '@punyts/statenet/edge';
-import type { AgentBrowsers, EdgeAgentOptions, EdgeBackend, EdgeOptions, EdgeSearch, EdgeStores, RunningEdge } from '@punyts/statenet/edge';
+import type { AgentBrowsers, EdgeAgentOptions, EdgeBackend, EdgeMarketOptions, EdgeOptions, EdgeSearch, EdgeStores, RunningEdge } from '@punyts/statenet/edge';
 import { GUIDE_FALLBACK_TOPIC, GUIDE_TOPICS, readStateUiLibrary } from '@punyts/statenet/stateui';
 import { BrowserPreview, SharedChromium } from '@punyts/stateui-mcp';
 import type { StateUiLibrary } from '@punyts/statenet/stateui';
@@ -23,6 +24,7 @@ import {
     OrgDomains,
     OrgLifecycle,
     OrgPolicies,
+    OrgLibrary,
     Orgs,
     OrgSaml,
     OrgScim,
@@ -160,6 +162,7 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
                 orgs,
                 domains,
                 policies,
+                library: new OrgLibrary(records),
                 sso: new OrgSso(records, orgs, context.box),
                 saml: new OrgSaml(records, orgs),
                 samlSignIn: new SamlSignIn(records, context.origin),
@@ -238,7 +241,12 @@ export function withMagneticAgent(agent: EdgeAgentOptions | undefined): EdgeAgen
     return { make: magneticAgent(), ...agent };
 }
 
-/** Starts the browser edge over a Postgres database (`pgEdgeBackend`), with Magnetic's agent */
+/** The edge's market options with Magnetic's market (magnetic-market) and its pages unless they give another */
+export function withMagneticMarket(market: EdgeMarketOptions | undefined): EdgeMarketOptions {
+    return { make: magneticMarket, seed: MARKET_SEED_DIR, ...market };
+}
+
+/** Starts the browser edge over a Postgres database (`pgEdgeBackend`), with Magnetic's agent and market */
 export async function startPgEdge(options: PgEdgeOptions): Promise<RunningPgEdge> {
     const { database, embedder, embedEveryMs, coldBytesDir, knowledge, ...edge } = options;
     // The agent's own Chromium only when it has one and no test gives it a browser
@@ -252,7 +260,7 @@ export async function startPgEdge(options: PgEdgeOptions): Promise<RunningPgEdge
         report: (message, fields) => options.report.info(message, fields)
     });
     try {
-        return { ...(await startEdge({ ...edge, agent: withMagneticAgent(edge.agent), backend })), database, index: backend.embeddings?.index, similarity: backend.embeddings?.similarity };
+        return { ...(await startEdge({ ...edge, agent: withMagneticAgent(edge.agent), market: withMagneticMarket(edge.market), backend })), database, index: backend.embeddings?.index, similarity: backend.embeddings?.similarity };
     } catch (error) {
         // A start that failed leaves no browser or embedding worker running
         await backend.embeddings?.index.stop().catch(() => undefined);

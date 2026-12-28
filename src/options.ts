@@ -5,7 +5,9 @@ import { parseCategories } from '@punyts/statenet/edge';
 
 export interface CliOptions {
     /** The command: run the server (default), apply the migrations, or another below */
-    command: 'serve' | 'migrate' | 'reindex' | 'seed-embeddings' | 'relay-certificate' | 'feedback' | 'aggregate';
+    command: 'serve' | 'migrate' | 'reindex' | 'seed-embeddings' | 'relay-certificate' | 'feedback' | 'aggregate' | 'org' | 'assets';
+    /** For org and assets: what to do (docs/design/magnetic-market.md) */
+    task: HostTask | undefined;
     /** What makes the vectors of semantic search: the local CPU model, word hashing (no model), or nothing */
     embedding: 'local' | 'hash' | 'off';
     /** Where the local model is kept; it is downloaded there on first use */
@@ -89,6 +91,51 @@ export interface CliOptions {
     help: boolean;
 }
 
+/** What `org` and `assets` do: make an org, grant or revoke its library, set its storage, load a pack of assets into it */
+export type HostTask =
+    | { readonly kind: 'org-create'; readonly slug: string; readonly name: string }
+    | { readonly kind: 'org-grant' | 'org-revoke'; readonly publisher: string; readonly reader: string }
+    | { readonly kind: 'org-bytes'; readonly slug: string; readonly bytes: number | null }
+    | { readonly kind: 'assets-load'; readonly org: string; readonly dir: string };
+
+const SLUG = /^[a-z0-9][a-z0-9-]{1,62}$/;
+
+/** The task of `org` or `assets` from its words and flags */
+function taskOf(command: 'org' | 'assets', words: readonly string[], name: string | undefined, org: string | undefined): HostTask {
+    const [verb, ...rest] = words;
+    const slug = (text: string | undefined, what: string): string => {
+        if (text === undefined || !SLUG.test(text)) throw new UsageError(`${what} is an org slug: lower-case letters, digits and dashes`);
+        return text;
+    };
+    const count = (wanted: number, usage: string): void => {
+        if (rest.length !== wanted) throw new UsageError(`Usage: statenet-server ${command} ${usage}`);
+    };
+    if (command === 'assets') {
+        if (verb !== 'load') throw new UsageError('Usage: statenet-server assets load --org <slug> <dir>');
+        count(1, 'load --org <slug> <dir>');
+        return { kind: 'assets-load', org: slug(org, '--org'), dir: rest[0] as string };
+    }
+    switch (verb) {
+        case 'create':
+            count(1, 'create <slug> --name <name>');
+            if (name === undefined || name.trim() === '') throw new UsageError('org create needs --name <name>');
+            return { kind: 'org-create', slug: slug(rest[0], 'The org'), name: name.trim() };
+        case 'grant':
+        case 'revoke':
+            count(2, `${verb} <publisher slug> <reader slug>`);
+            return { kind: verb === 'grant' ? 'org-grant' : 'org-revoke', publisher: slug(rest[0], 'The publisher'), reader: slug(rest[1], 'The reader') };
+        case 'bytes': {
+            count(2, 'bytes <slug> <GiB | default>');
+            const text = rest[1] as string;
+            const gib = Number(text);
+            if (text !== 'default' && (text.trim() === '' || !Number.isFinite(gib) || gib < 0 || gib > 10240)) throw new UsageError(`Invalid GiB: ${text} (0 to 10240, or default)`);
+            return { kind: 'org-bytes', slug: slug(rest[0], 'The org'), bytes: text === 'default' ? null : Math.round(gib * 1024 ** 3) };
+        }
+        default:
+            throw new UsageError('Usage: statenet-server org create|grant|revoke|bytes ...');
+    }
+}
+
 export const DEFAULT_PORT = 4300;
 
 export const HELP_TEXT = `statenet-server: the browser edge of the statenet over Postgres: sign-in, one workspace per person, live StateUI apps,
@@ -108,6 +155,15 @@ Commands:
   feedback               Print the latest bugs, comments and feature requests sent from the editor, then exit
   aggregate              Run the statenet's aggregate: the one writer of people's state, which relays link up
                          to (--mesh-port, --node-id). Connects as the aggregate's role; needs EDGE_SECRET_KEY
+  org create <slug> --name <name>
+                         Make an org with no members yet (its owners join by invite), then exit
+  org grant <publisher> <reader>
+                         Let the reader org's workspace read the publisher org's library; org revoke takes it back
+  org bytes <slug> <GiB> Let the org keep this many GiB of files (1 GiB unless set; "default" sets it back)
+  assets load --org <slug> <dir>
+                         Load a converter's output folder (<dir>/manifest.json, its sources, textures and
+                         models) as assets of the org, released with one bundle per pack, then exit. Running it
+                         again writes only what changed. Needs --product
   relay-certificate      Make a key pair and a node certificate for a statenet-relay (--node-id), write them to
                          --out, and print the authority key the relay checks its parents with. Needs EDGE_SECRET_KEY
 
@@ -399,9 +455,12 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     let relays = parseRelays(env['EDGE_RELAYS']);
     let out = '.';
     let report = parseCategories(env['PUNYTS_REPORT'] ?? '');
+    const words: string[] = [];
+    let name: string | undefined;
+    let org: string | undefined;
 
     let first = 0;
-    if (argv[0] === 'serve' || argv[0] === 'migrate' || argv[0] === 'reindex' || argv[0] === 'seed-embeddings' || argv[0] === 'relay-certificate' || argv[0] === 'feedback' || argv[0] === 'aggregate') {
+    if (argv[0] === 'serve' || argv[0] === 'migrate' || argv[0] === 'reindex' || argv[0] === 'seed-embeddings' || argv[0] === 'relay-certificate' || argv[0] === 'feedback' || argv[0] === 'aggregate' || argv[0] === 'org' || argv[0] === 'assets') {
         command = argv[0];
         first = 1;
     }
@@ -534,6 +593,12 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
             case '--out':
                 out = value();
                 break;
+            case '--name':
+                name = value();
+                break;
+            case '--org':
+                org = value();
+                break;
             case '--report':
                 report = parseCategories(value());
                 break;
@@ -542,6 +607,11 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
                 help = true;
                 break;
             default:
+                // org and assets take words: what to do and to whom
+                if ((command === 'org' || command === 'assets') && !argument.startsWith('-')) {
+                    words.push(argument);
+                    break;
+                }
                 throw new UsageError(`Unknown option: ${argument}`);
         }
     }
@@ -566,5 +636,7 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     const network = networkHost === undefined ? undefined : { host: networkHost, ...(tlsCert !== undefined && { tlsCert }), ...(tlsKey !== undefined && { tlsKey }) };
     const relay = { ...(region !== undefined && { region }), ...(group !== undefined && { group }), ...(meshUrl !== undefined && { endpoint: meshUrl }) };
     const statenet = meshPort === undefined ? undefined : { meshPort, ...(meshHost !== undefined && { meshHost }), ...(meshUrl !== undefined && { meshUrl }), ...(nodeId !== undefined && { nodeId }), ...(region !== undefined && { region }), ...(group !== undefined && { group }), ...(relays !== undefined && { relays }) };
-    return { command, databaseUrl, migrate, appRole, aggregateRole, embedding, modelCache, coldBytes, dataDir, product, host, network, port, runtimePort, devUsers: flagUsers ?? envUsers, starter, agentBrowser, runtimeDir, publicOrigin, runtimeOrigin, linkedIn, secretKey, mail, mockProvider, mockAgent, model, models, effort, agentWeb, dailyBudget, internalOrg, internalBudget, admins, stripe, monthlyBudget, statenet, nodeId, out, relay, report, help };
+    const task = (command === 'org' || command === 'assets') && !help ? taskOf(command, words, name, org) : undefined;
+    if (task === undefined && !help && (name !== undefined || org !== undefined)) throw new UsageError('--name and --org are for org and assets');
+    return { command, task, databaseUrl, migrate, appRole, aggregateRole, embedding, modelCache, coldBytes, dataDir, product, host, network, port, runtimePort, devUsers: flagUsers ?? envUsers, starter, agentBrowser, runtimeDir, publicOrigin, runtimeOrigin, linkedIn, secretKey, mail, mockProvider, mockAgent, model, models, effort, agentWeb, dailyBudget, internalOrg, internalBudget, admins, stripe, monthlyBudget, statenet, nodeId, out, relay, report, help };
 }

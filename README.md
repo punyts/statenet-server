@@ -33,12 +33,23 @@ What it builds on:
 
 ## The command
 
-`statenet-server [serve|migrate|reindex|seed-embeddings|feedback|aggregate|relay-certificate]`;
+`statenet-server [serve|migrate|reindex|seed-embeddings|feedback|aggregate|relay-certificate|org|assets]`;
 `statenet-server --help` lists every option. `serve` needs `--product <dir>` (`EDGE_PRODUCT`).
 Its environment variables are `EDGE_*`, such as `EDGE_DATABASE_URL`, `EDGE_SECRET_KEY`, `EDGE_PUBLIC_ORIGIN`;
 `EDGE_MAIL_SERVICE` names the service in the emails and is needed with `EDGE_MAIL_FROM`. The service's name, the
 amounts of agent use to buy, the company org's name and the operator and privacy contact are not
 options: they are the system owner's dataset `settings`, which admins edit on Admin, Settings (`/admin/settings`).
+
+Orgs and their libraries (docs/design/magnetic-market.md), each with `--product` and the database, then exit:
+`org create <slug> --name <name>` makes an org whose owners join by invite; `org grant <publisher> <reader>` lets the
+reader org's workspace read the publisher's library and `org revoke` takes it back; `org bytes <slug> <GiB>` sets how
+many bytes of files the org keeps (`default` sets it back). `assets load --org <slug> <dir>` loads a converter's
+folder (`<dir>/manifest.json`): its sources, textures and models become released assets of the org, in batches, and
+each pack in it becomes the bundles `<prefix>.<pack>.bundle` and `<prefix>.<pack>.sources`, free with the pack's
+credit. Running it again writes only what changed.
+
+The server serves Magnetic's market (`@punyts/magnetic-market`, `withMagneticMarket`) at `/market` and installs
+its seed into the system owner beside the product's.
 
 It reports the advisory locks it holds as `statenet-server.lock` (the key's kind, `files` or `errors`, and the `ms` waited).
 

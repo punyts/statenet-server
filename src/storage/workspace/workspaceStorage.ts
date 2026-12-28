@@ -52,7 +52,8 @@ export function pgWorkspaceStorage(db: Database, workspaceId: string, options: P
         namespaces,
         instances: (person) => new NamespaceUiInstanceRepository(namespaces, (appId) => userStateAddress(person, appId, options.owners), options.epochOf),
         // Every value of the workspace that can hold a byte reference, as the collection counts them: its state rows,
-        // pending requests, undo history and logged changes
+        // pending requests, undo history, logged changes and released part bodies (a library's earlier release keeps
+        // the bytes it named while readers link to it)
         bytes: {
             store: options.coldBytes === undefined ? new PgByteStore(db, workspaceId) : new TieredByteStore(new PgByteStore(db, workspaceId), options.coldBytes),
             states: () =>
@@ -61,7 +62,8 @@ export function pgWorkspaceStorage(db: Database, workspaceId: string, options: P
                         const nodes = await tx.query<{ value: unknown }>('SELECT value FROM state_node WHERE workspace_id = $1 AND value IS NOT NULL', [workspaceId]);
                         const heads = await tx.query<{ requests: unknown; history: unknown }>("SELECT requests, history FROM namespace_head WHERE workspace_id = $1 AND (requests::text <> '[]' OR history::text <> '[]')", [workspaceId]);
                         const logged = await tx.query<{ value: unknown }>("SELECT value FROM state_change WHERE workspace_id = $1 AND value::text LIKE '%\"@bytes\"%'", [workspaceId]);
-                        return [...nodes.rows.map((row) => row.value), ...heads.rows.flatMap((row) => [row.requests, row.history]), ...logged.rows.map((row) => row.value)];
+                        const released = await tx.query<{ body: unknown }>("SELECT body FROM part_release WHERE workspace_id = $1 AND body::text LIKE '%\"@bytes\"%'", [workspaceId]);
+                        return [...nodes.rows.map((row) => row.value), ...heads.rows.flatMap((row) => [row.requests, row.history]), ...logged.rows.map((row) => row.value), ...released.rows.map((row) => row.body)];
                     },
                     { workspaceIds: [workspaceId] }
                 )

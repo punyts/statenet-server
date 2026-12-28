@@ -1,6 +1,20 @@
 # Changelog
 
 ## Unreleased
+
+- **Host tasks start the edge without the seed owners.** The `org` and `assets` commands pass `installSeeds: false`,
+  so they run while the server is up. Test: `src/server/assets.test.ts`.
+- **Byte collection keeps the bytes released parts name.** The workspace's byte states include `part_release` bodies
+  holding a byte reference, so a library's earlier release keeps its files while readers link to it. Fix. Tests: none
+  (`src/server/assets.test.ts` loads and reads assets).
+- **Org and asset commands.** `org create <slug> --name <name>`, `org grant|revoke <publisher> <reader>`,
+  `org bytes <slug> <GiB|default>` and `assets load --org <slug> <dir>` (`src/hostTasks.ts`), run on an edge on a
+  loopback port: the load writes a converter's sources, textures and models as released assets in batches of 25,
+  flushing the byte tier between them, then per pack `<prefix>.<pack>.bundle` and `<prefix>.<pack>.sources`, free
+  with the pack's credit; a rerun writes only what changed. Tests: `src/options.test.ts`, `src/server/assets.test.ts`.
+- **The server serves Magnetic's market.** `withMagneticMarket` gives `startPgEdge` (and `startTestEdge`)
+  `@punyts/magnetic-market`'s market and seed; the backend's stores have `library` (`OrgLibrary`). Test:
+  `src/server/assets.test.ts`.
 - **The dataset handover test writes the new field at once again.** It waited for server two to hear the model
   change; statenet now reads a model again before refusing records against an older read of it. Test:
   `src/server/statenet.test.ts`.
