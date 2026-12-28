@@ -11,12 +11,12 @@ import { createReporter } from '@punyts/core';
 import { HELP_TEXT, parseOptions, UsageError } from './options.js';
 import { listenToLibraries } from '@punyts/statenet/edge';
 import { linkedInProvider } from '@punyts/statenet/edge';
-import { startPgEdge } from './backend.js';
+import { bucketObjects, startPgEdge } from './backend.js';
 import { runHostTask } from './hostTasks.js';
 import { EMBEDDING_SOURCES, EmbeddingIndex, exportKnownEmbeddings, grantAggregateEmbeddings, hashEmbedder, loadKnownEmbeddings, localEmbedder, PART_SOURCE, queueAllRecords, readKnowledgeCorpus, workspaceSaves } from '@punyts/stateui-pg';
 import type { KnownEmbeddingsFile } from '@punyts/stateui-pg';
 import { SEED_OWNERS, seedEmbeddingsFileOf } from '@punyts/statenet';
-import { aggregateStorage, assertMigrated, createDatabase, grantAggregateRole, grantAppRole, migrate, PgAuthorityKeys, PgDirectory } from '@punyts/statenet-pg';
+import { aggregateStorage, assertMigrated, createDatabase, grantAggregateRole, grantAppRole, migrate, moveStreamsToObjects, PgAuthorityKeys, PgDirectory } from '@punyts/statenet-pg';
 import type { Embedder } from '@punyts/stateui-pg';
 import { Feedback, StateEdgeRecords } from '@punyts/statenet/edge';
 import { OwnerNumbers } from '@punyts/statenet/node';
@@ -80,6 +80,7 @@ async function main(): Promise<void> {
     const database = createDatabase({ url: options.databaseUrl });
     /** The product's system seed (owner 1) and the file of its vectors */
     const product = options.product === undefined ? undefined : { seed: join(resolve(options.product), 'seed'), embeddings: join(resolve(options.product), 'seed.embeddings.json'), knowledge: join(resolve(options.product), 'knowledge') };
+    const bucketOptions = { ...(options.bytesBucket !== undefined && { bytesBucket: options.bytesBucket }), ...(options.bytesRegion !== undefined && { bytesRegion: options.bytesRegion }) };
     /** Each seed's file of vectors: beside its seed (`seedEmbeddingsFileOf`), the product's system seed's in the product */
     const embeddingsFileOf = (owner: string): string | undefined => (owner !== SEED_OWNERS.system ? seedEmbeddingsFileOf(owner) : product?.embeddings);
     /** EDGE_SECRET_KEY, or the one this data directory keeps, made on first use */
@@ -252,11 +253,27 @@ async function main(): Promise<void> {
     });
     // The libraries' and the edge's areas report to @punyts/core's reporter
     listenToLibraries('statenet-server', options.report, (line) => process.stderr.write(line));
+    if (options.task?.kind === 'bytes-move') {
+        try {
+            const moved = await moveStreamsToObjects(database, bucketObjects(options.bytesBucket as string, options.bytesRegion), {
+                drop: options.task.drop,
+                print: (line) => process.stdout.write(`statenet-server: ${line}\n`)
+            });
+            process.stdout.write(
+                `statenet-server: copied ${moved.copied} values (${(moved.bytes / 1024 ** 3).toFixed(2)} GiB), dropped ${moved.dropped} from Postgres, ${moved.mismatched} not matching their hash\n`
+            );
+            if (moved.mismatched > 0) process.exitCode = 1;
+        } finally {
+            await database.close();
+        }
+        return;
+    }
     if (options.task !== undefined) {
         // An edge on a free loopback port, with no listener anyone uses, for the stores and workspaces the task needs. On
         // a mesh (hosted) it joins as its own node, so its saves reach the aggregate, the one writer of people's state
         const server = await startPgEdge({
             ...(options.statenet !== undefined && { statenet: options.statenet }),
+            ...bucketOptions,
             database,
             systemSeed: product.seed,
             host: '127.0.0.1',
@@ -298,6 +315,7 @@ async function main(): Promise<void> {
         ...(embedder !== undefined && { embedder }),
         ...(knowledge !== undefined && { knowledge }),
         ...(options.coldBytes !== undefined && { coldBytesDir: options.coldBytes }),
+        ...bucketOptions,
         host: options.host,
         ...(network !== undefined && { network }),
         port: options.port,

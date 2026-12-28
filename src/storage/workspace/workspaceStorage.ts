@@ -3,7 +3,7 @@ import type { AppFolderStore, OwnerNames, ServicesStorage } from '@punyts/staten
 import type { WorkspaceNamespaces } from '@punyts/statenet/node';
 import { PgByteStore } from '@punyts/statenet-pg';
 import { TieredByteStore } from '@punyts/state-sync/authority';
-import type { ByteStore } from '@punyts/state-sync/authority';
+import type { ByteObjects, ByteStore } from '@punyts/state-sync/authority';
 import type { Database } from '@punyts/statenet-pg';
 import { PgReleasedBodies } from '@punyts/stateui-pg';
 import { PgUiErrorLog } from './PgUiErrorLog.js';
@@ -22,6 +22,8 @@ export interface PgWorkspaceStorageOptions {
     readonly epochOf?: (address: string) => number | undefined;
     /** The cold tier under the warm byte store (docs/design/statenet-media.md, R5); absent, every byte stays warm */
     readonly coldBytes?: ByteStore;
+    /** Where the contents of byte values are kept instead of `stream_chunk`, such as an S3 bucket */
+    readonly byteObjects?: ByteObjects;
 }
 
 /** What an app keeps beside its part: its preview errors; removed with the app (its bytes go with the collection) */
@@ -55,7 +57,7 @@ export function pgWorkspaceStorage(db: Database, workspaceId: string, options: P
         // pending requests, undo history, logged changes and released part bodies (a library's earlier release keeps
         // the bytes it named while readers link to it)
         bytes: {
-            store: options.coldBytes === undefined ? new PgByteStore(db, workspaceId) : new TieredByteStore(new PgByteStore(db, workspaceId), options.coldBytes),
+            store: ((warm) => (options.coldBytes === undefined ? warm : new TieredByteStore(warm, options.coldBytes)))(new PgByteStore(db, workspaceId, Date.now, options.byteObjects)),
             states: () =>
                 db.transaction(
                     async (tx) => {

@@ -3,7 +3,8 @@ import * as components from '@punyts/stateui-components';
 import { createFileByteStore } from '@punyts/statenet';
 import { magneticAgent } from '@punyts/magnetic-agent';
 import { MARKET_SEED_DIR, magneticMarket } from '@punyts/magnetic-market';
-import { startEdge } from '@punyts/statenet/edge';
+import { createS3ByteObjects, startEdge } from '@punyts/statenet/edge';
+import type { ByteObjects } from '@punyts/state-sync/authority';
 import type { AgentBrowsers, EdgeAgentOptions, EdgeBackend, EdgeMarketOptions, EdgeOptions, EdgeSearch, EdgeStores, RunningEdge } from '@punyts/statenet/edge';
 import { GUIDE_FALLBACK_TOPIC, GUIDE_TOPICS, readStateUiLibrary } from '@punyts/statenet/stateui';
 import { BrowserPreview, SharedChromium } from '@punyts/stateui-mcp';
@@ -87,6 +88,13 @@ export interface PgEdgeBackendOptions {
      */
     readonly coldBytesDir?: string;
     /**
+     * The S3 bucket that holds the contents of byte values, as `<bucket>` or `<bucket>/<prefix>`
+     * (docs/design/statenet-media.md, "Byte contents in an object store"); absent, they are kept in Postgres
+     */
+    readonly bytesBucket?: string;
+    /** The bucket's region; absent, the machine's AWS settings give it */
+    readonly bytesRegion?: string;
+    /**
      * The product's knowledge corpus (`readKnowledgeCorpus(<product>/knowledge)`, docs/design/magnetic-knowledge.md):
      * with an embedder, the agent gets `knowledge_search` over it and the guide's topics
      */
@@ -117,10 +125,17 @@ export interface PgEdgeBackend extends EdgeBackend {
     readonly embeddings: { readonly index: EmbeddingIndex; readonly similarity: RecordSimilarity } | undefined;
 }
 
+/** S3 byte objects for `<bucket>` or `<bucket>/<prefix>`, in the region the machine's AWS settings give */
+export const bucketObjects = (bucket: string, region?: string): ByteObjects => {
+    const [name, ...rest] = bucket.split('/');
+    return createS3ByteObjects({ bucket: name as string, ...(region !== undefined && { region }), ...(rest.length > 0 && { prefix: `${rest.join('/').replace(/\/$/, '')}/` }) });
+};
+
 export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}): PgEdgeBackend {
     const { embedder } = options;
     // one cold store for every workspace: its owners keep folders of their own
     const coldBytes = options.coldBytesDir === undefined ? undefined : createFileByteStore(options.coldBytesDir);
+    const byteObjects = options.bytesBucket === undefined ? undefined : bucketObjects(options.bytesBucket, options.bytesRegion);
     const embed = embedder !== undefined;
     let embeddings: PgEdgeBackend['embeddings'];
     /** One holder at a time per key across the servers of the database: the edge's and the knowledge load's */
@@ -185,7 +200,7 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
             patientNode: (node) => patientNode(node),
             partChanges: (source, listener, onResync) => listenToPartChanges(db, source, listener, { onResync })
         },
-        workspaceStorage: (workspaceId, storage) => pgWorkspaceStorage(db, workspaceId, { ...storage, ...(coldBytes !== undefined && { coldBytes }) }),
+        workspaceStorage: (workspaceId, storage) => pgWorkspaceStorage(db, workspaceId, { ...storage, ...(coldBytes !== undefined && { coldBytes }), ...(byteObjects !== undefined && { byteObjects }) }),
         ...(embedder !== undefined && {
             search: (access, owners): EdgeSearch => {
                 const index = new EmbeddingIndex(db, embedder, EMBEDDING_SOURCES, { ...(options.report !== undefined && { report: options.report }) });
@@ -248,7 +263,7 @@ export function withMagneticMarket(market: EdgeMarketOptions | undefined): EdgeM
 
 /** Starts the browser edge over a Postgres database (`pgEdgeBackend`), with Magnetic's agent and market */
 export async function startPgEdge(options: PgEdgeOptions): Promise<RunningPgEdge> {
-    const { database, embedder, embedEveryMs, coldBytesDir, knowledge, ...edge } = options;
+    const { database, embedder, embedEveryMs, coldBytesDir, bytesBucket, bytesRegion, knowledge, ...edge } = options;
     // The agent's own Chromium only when it has one and no test gives it a browser
     const agentBrowsers = options.agentBrowser === true && options.browser === undefined ? chromiumAgentBrowsers() : undefined;
     const backend = pgEdgeBackend(database, {
@@ -256,6 +271,8 @@ export async function startPgEdge(options: PgEdgeOptions): Promise<RunningPgEdge
         ...(embedEveryMs !== undefined && { embedEveryMs }),
         ...(agentBrowsers !== undefined && { agentBrowsers }),
         ...(coldBytesDir !== undefined && { coldBytesDir }),
+        ...(bytesBucket !== undefined && { bytesBucket }),
+        ...(bytesRegion !== undefined && { bytesRegion }),
         ...(knowledge !== undefined && { knowledge }),
         report: (message, fields) => options.report.info(message, fields)
     });

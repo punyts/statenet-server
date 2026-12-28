@@ -16,13 +16,15 @@ export interface TestEdge extends RunningPgEdge {
  * `startPgEdge` here
  */
 export async function startTestEdge(options: PgEdgeOptions): Promise<TestEdge> {
-    const { database, embedder, embedEveryMs, coldBytesDir, knowledge, ...edge } = options;
+    const { database, embedder, embedEveryMs, coldBytesDir, bytesBucket, bytesRegion, knowledge, ...edge } = options;
     const agentBrowsers = options.agentBrowser === true && options.browser === undefined ? chromiumAgentBrowsers() : undefined;
     const backend = pgEdgeBackend(database, {
         ...(embedder !== undefined && { embedder }),
         ...(embedEveryMs !== undefined && { embedEveryMs }),
         ...(agentBrowsers !== undefined && { agentBrowsers }),
         ...(coldBytesDir !== undefined && { coldBytesDir }),
+        ...(bytesBucket !== undefined && { bytesBucket }),
+        ...(bytesRegion !== undefined && { bytesRegion }),
         ...(knowledge !== undefined && { knowledge }),
         report: (message, fields) => options.report.info(message, fields)
     });

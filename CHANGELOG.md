@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- **`--bytes-bucket` keeps file contents in S3.** With `--bytes-bucket <bucket>[/<prefix>]` (`EDGE_BYTES_BUCKET`) and
+  `--bytes-region` (`EDGE_BYTES_REGION`), every workspace's byte store keeps contents in the bucket and only their rows
+  in Postgres. Test: `src/options.test.ts`.
+- **`bytes move [--drop]` moves the contents already in Postgres.** It copies each value's contents to the bucket,
+  checked against its hash, prints the count and size, and with `--drop` deletes the copied rows; it exits 1 when a
+  value does not match. Test: `src/options.test.ts`; the move itself in statenet-pg's `src/state/bytes.test.ts`.
 
 - **`assets load --prune` removes what a new conversion no longer has.** Each asset of the pack (`<prefix>.<pack>.…`)
   from the same package edition (its `source`) that the folder lacks is taken out of the bundles, then removed in writes of

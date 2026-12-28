@@ -5,7 +5,7 @@ import { parseCategories } from '@punyts/statenet/edge';
 
 export interface CliOptions {
     /** The command: run the server (default), apply the migrations, or another below */
-    command: 'serve' | 'migrate' | 'reindex' | 'seed-embeddings' | 'relay-certificate' | 'feedback' | 'aggregate' | 'org' | 'assets';
+    command: 'serve' | 'migrate' | 'reindex' | 'seed-embeddings' | 'relay-certificate' | 'feedback' | 'aggregate' | 'org' | 'assets' | 'bytes';
     /** For org and assets: what to do (docs/design/magnetic-market.md) */
     task: HostTask | undefined;
     /** What makes the vectors of semantic search: the local CPU model, word hashing (no model), or nothing */
@@ -14,6 +14,9 @@ export interface CliOptions {
     modelCache: string | undefined;
     /** Where bytes unread for 90 days move (the cold tier); absent, they stay in Postgres */
     coldBytes: string | undefined;
+    /** The S3 bucket of byte contents, `<bucket>` or `<bucket>/<prefix>`; with its region */
+    bytesBucket: string | undefined;
+    bytesRegion: string | undefined;
     /** The Postgres database, `postgres://...`; required */
     databaseUrl: string | undefined;
     /** Applies the migrations before serving, for development */
@@ -96,12 +99,13 @@ export type HostTask =
     | { readonly kind: 'org-create'; readonly slug: string; readonly name: string }
     | { readonly kind: 'org-grant' | 'org-revoke'; readonly publisher: string; readonly reader: string }
     | { readonly kind: 'org-bytes'; readonly slug: string; readonly bytes: number | null }
-    | { readonly kind: 'assets-load'; readonly org: string; readonly dir: string; readonly prune: boolean };
+    | { readonly kind: 'assets-load'; readonly org: string; readonly dir: string; readonly prune: boolean }
+    | { readonly kind: 'bytes-move'; readonly drop: boolean };
 
 const SLUG = /^[a-z0-9][a-z0-9-]{1,62}$/;
 
 /** The task of `org` or `assets` from its words and flags */
-function taskOf(command: 'org' | 'assets', words: readonly string[], name: string | undefined, org: string | undefined, prune: boolean): HostTask {
+function taskOf(command: 'org' | 'assets' | 'bytes', words: readonly string[], name: string | undefined, org: string | undefined, prune: boolean, drop: boolean): HostTask {
     const [verb, ...rest] = words;
     const slug = (text: string | undefined, what: string): string => {
         if (text === undefined || !SLUG.test(text)) throw new UsageError(`${what} is an org slug: lower-case letters, digits and dashes`);
@@ -110,6 +114,10 @@ function taskOf(command: 'org' | 'assets', words: readonly string[], name: strin
     const count = (wanted: number, usage: string): void => {
         if (rest.length !== wanted) throw new UsageError(`Usage: statenet-server ${command} ${usage}`);
     };
+    if (command === 'bytes') {
+        if (verb !== 'move' || rest.length !== 0) throw new UsageError('Usage: statenet-server bytes move --bytes-bucket <bucket> [--drop]');
+        return { kind: 'bytes-move', drop };
+    }
     if (command === 'assets') {
         if (verb !== 'load') throw new UsageError('Usage: statenet-server assets load --org <slug> [--prune] <dir>');
         count(1, 'load --org <slug> [--prune] <dir>');
@@ -165,6 +173,9 @@ Commands:
                          models) as assets of the org, released with one bundle per pack, then exit. Running it
                          again writes only what changed; --prune removes the models and sources of the same package
                          that its bundles name and the folder no longer has. Needs --product
+  bytes move --bytes-bucket <bucket> [--drop]
+                         Copy the contents of byte values kept in Postgres into the bucket, each checked against
+                         its hash; --drop then removes them from Postgres. Run it again until it copies nothing
   relay-certificate      Make a key pair and a node certificate for a statenet-relay (--node-id), write them to
                          --out, and print the authority key the relay checks its parents with. Needs EDGE_SECRET_KEY
 
@@ -178,6 +189,11 @@ Options:
   --model-cache <dir>    Where the local model is kept (env EDGE_MODEL_CACHE)
   --cold-bytes <dir>     Where bytes no one read for 90 days are kept, out of Postgres (env EDGE_COLD_BYTES;
                          default none: every byte stays in Postgres)
+  --bytes-bucket <bucket>[/<prefix>]
+                         The S3 bucket that keeps the contents of byte values, out of Postgres; the machine's role
+                         reaches it (env EDGE_BYTES_BUCKET; default none: contents stay in Postgres)
+  --bytes-region <region>
+                         The bucket's region (env EDGE_BYTES_REGION; default the machine's AWS settings)
   --product <dir>        The product to serve: a folder with its system seed (seed/) and that seed's vectors
                          (seed.embeddings.json), such as Magnetic's (env EDGE_PRODUCT; needed to serve)
   --data-dir <dir>       Where the server keeps its own files: the secret key it makes without
@@ -403,6 +419,8 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     let embedding = env['EDGE_EMBEDDING'] !== undefined ? parseEmbedding(env['EDGE_EMBEDDING']) : 'local';
     let modelCache = env['EDGE_MODEL_CACHE'];
     let coldBytes = env['EDGE_COLD_BYTES'] || undefined;
+    let bytesBucket = env['EDGE_BYTES_BUCKET']?.trim() || undefined;
+    let bytesRegion = env['EDGE_BYTES_REGION']?.trim() || undefined;
     let dataDir = env['EDGE_DATA_DIR'] ?? './data';
     let product = env['EDGE_PRODUCT'];
     let host = env['EDGE_HOST'] ?? '127.0.0.1';
@@ -460,9 +478,10 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     let name: string | undefined;
     let org: string | undefined;
     let prune = false;
+    let drop = false;
 
     let first = 0;
-    if (argv[0] === 'serve' || argv[0] === 'migrate' || argv[0] === 'reindex' || argv[0] === 'seed-embeddings' || argv[0] === 'relay-certificate' || argv[0] === 'feedback' || argv[0] === 'aggregate' || argv[0] === 'org' || argv[0] === 'assets') {
+    if (argv[0] === 'serve' || argv[0] === 'migrate' || argv[0] === 'reindex' || argv[0] === 'seed-embeddings' || argv[0] === 'relay-certificate' || argv[0] === 'feedback' || argv[0] === 'aggregate' || argv[0] === 'org' || argv[0] === 'assets' || argv[0] === 'bytes') {
         command = argv[0];
         first = 1;
     }
@@ -604,6 +623,15 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
             case '--prune':
                 prune = true;
                 break;
+            case '--drop':
+                drop = true;
+                break;
+            case '--bytes-bucket':
+                bytesBucket = value();
+                break;
+            case '--bytes-region':
+                bytesRegion = value();
+                break;
             case '--report':
                 report = parseCategories(value());
                 break;
@@ -613,7 +641,7 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
                 break;
             default:
                 // org and assets take words: what to do and to whom
-                if ((command === 'org' || command === 'assets') && !argument.startsWith('-')) {
+                if ((command === 'org' || command === 'assets' || command === 'bytes') && !argument.startsWith('-')) {
                     words.push(argument);
                     break;
                 }
@@ -641,7 +669,8 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     const network = networkHost === undefined ? undefined : { host: networkHost, ...(tlsCert !== undefined && { tlsCert }), ...(tlsKey !== undefined && { tlsKey }) };
     const relay = { ...(region !== undefined && { region }), ...(group !== undefined && { group }), ...(meshUrl !== undefined && { endpoint: meshUrl }) };
     const statenet = meshPort === undefined ? undefined : { meshPort, ...(meshHost !== undefined && { meshHost }), ...(meshUrl !== undefined && { meshUrl }), ...(nodeId !== undefined && { nodeId }), ...(region !== undefined && { region }), ...(group !== undefined && { group }), ...(relays !== undefined && { relays }) };
-    const task = (command === 'org' || command === 'assets') && !help ? taskOf(command, words, name, org, prune) : undefined;
+    const task = (command === 'org' || command === 'assets' || command === 'bytes') && !help ? taskOf(command, words, name, org, prune, drop) : undefined;
+    if (task?.kind === 'bytes-move' && bytesBucket === undefined) throw new UsageError('bytes move needs --bytes-bucket <bucket>');
     if (task === undefined && !help && (name !== undefined || org !== undefined)) throw new UsageError('--name and --org are for org and assets');
-    return { command, task, databaseUrl, migrate, appRole, aggregateRole, embedding, modelCache, coldBytes, dataDir, product, host, network, port, runtimePort, devUsers: flagUsers ?? envUsers, starter, agentBrowser, runtimeDir, publicOrigin, runtimeOrigin, linkedIn, secretKey, mail, mockProvider, mockAgent, model, models, effort, agentWeb, dailyBudget, internalOrg, internalBudget, admins, stripe, monthlyBudget, statenet, nodeId, out, relay, report, help };
+    return { command, task, databaseUrl, migrate, appRole, aggregateRole, embedding, modelCache, coldBytes, bytesBucket, bytesRegion, dataDir, product, host, network, port, runtimePort, devUsers: flagUsers ?? envUsers, starter, agentBrowser, runtimeDir, publicOrigin, runtimeOrigin, linkedIn, secretKey, mail, mockProvider, mockAgent, model, models, effort, agentWeb, dailyBudget, internalOrg, internalBudget, admins, stripe, monthlyBudget, statenet, nodeId, out, relay, report, help };
 }

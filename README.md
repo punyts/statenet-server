@@ -50,6 +50,13 @@ credit. Running it again writes only what changed; with `--prune` it also remove
 package edition (its `source`) that the pack's bundles name and the folder no longer has, so a new conversion's
 leftovers go (textures carry no edition and stay).
 
+File contents (docs/design/statenet-media.md, "Byte contents in an object store"): with `--bytes-bucket
+<bucket>[/<prefix>]` (`EDGE_BYTES_BUCKET`) and `--bytes-region` (`EDGE_BYTES_REGION`) every workspace keeps the
+contents of its byte values in that S3 bucket, under `<workspace>/<owner>/<hash>`, and only their rows in Postgres; the
+machine's AWS role reaches the bucket. `bytes move --bytes-bucket <bucket> [--drop]` copies the contents still in
+Postgres into the bucket, each checked against its hash, and with `--drop` deletes them from Postgres; run it before the
+servers use the bucket, and again with `--drop` after, until it copies nothing.
+
 The server serves Magnetic's market (`@punyts/magnetic-market`, `withMagneticMarket`) at `/market` and installs
 its seed into the system owner beside the product's.
 
