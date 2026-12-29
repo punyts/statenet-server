@@ -1,6 +1,6 @@
 import { homeOfPage, remove, set } from '@punyts/statenet/edge';
 import type { JsonValue } from '@punyts/state-sync';
-import { txInstances } from '../testing/txInstances.js';
+import { serverInstances } from '../testing/serverInstances.js';
 import { randomUUID } from 'node:crypto';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -288,12 +288,7 @@ describe('The org settings pages', () => {
         const appId = ((await made.json()) as { id: string }).id;
         await post(`/settings/orgs/${orgId}`, alice, { do: 'open', appId, open: 'true' });
         const workspaceId = (await magnetic.orgs.get(orgId))?.workspaceId as string;
-        await magnetic.database.transaction(
-            async (tx) => {
-                await txInstances(tx, workspaceId, bobId, magnetic.owners).write(appId, {}, { route: { screen: 'claim' } } as never);
-            },
-            { workspaceIds: [workspaceId] }
-        );
+        await serverInstances(magnetic, workspaceId, bobId, magnetic.owners).write(appId, {}, { route: { screen: 'claim' } } as never);
 
         // Act
         const orgData = await dataAt(`/settings/orgs/${orgId}`, alice);

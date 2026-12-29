@@ -50,12 +50,15 @@ credit. Running it again writes only what changed; with `--prune` it also remove
 package edition (its `source`) that the pack's bundles name and the folder no longer has, so a new conversion's
 leftovers go (textures carry no edition and stay).
 
-File contents (docs/design/statenet-media.md, "Byte contents in an object store"): with `--bytes-bucket
-<bucket>[/<prefix>]` (`EDGE_BYTES_BUCKET`) and `--bytes-region` (`EDGE_BYTES_REGION`) every workspace keeps the
-contents of its byte values in that S3 bucket, under `<workspace>/bytes/<owner>/<hash>` (each workspace's folder), and only their rows in Postgres; the
-machine's AWS role reaches the bucket. `bytes move --bytes-bucket <bucket> [--drop]` copies the contents still in
-Postgres into the bucket, each checked against its hash, and with `--drop` deletes them from Postgres; run it before the
-servers use the bucket, and again with `--drop` after, until it copies nothing.
+The record (docs/design/statenet-persistence.md): every namespace, file content, released part body, dataset setting,
+private key and owner entry is kept in an object store, a folder per workspace; Postgres is the index. With
+`--record-bucket <bucket>[/<prefix>]` (`EDGE_RECORD_BUCKET`) and `--record-region` (`EDGE_RECORD_REGION`) it is that
+S3 bucket, which the machine's AWS role reaches; without one it is `--record-dir` (default `<data dir>/record`). The
+servers and the aggregate must share it. Migrating (`migrate`, `--migrate`) first writes what Postgres kept
+before the record to it (each namespace, private keys, owner entries, release bodies, dataset settings), read from the
+tables as they are, then applies the migrations that drop those tables, then indexes the record; on a moved database
+both steps do nothing. `bytes move [--drop]` copies byte contents still in Postgres into the record, each checked against its
+hash, and with `--drop` deletes them from Postgres; run it again until it copies nothing.
 
 The server serves Magnetic's market (`@punyts/magnetic-market`, `withMagneticMarket`) at `/market` and installs
 its seed into the system owner beside the product's.

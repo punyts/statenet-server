@@ -1,3 +1,4 @@
+import { memoryObjectStore } from '@punyts/state-sync/authority';
 import { collection, recordAt, set, startEdge } from '@punyts/statenet/edge';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import type { AccountRecord, EdgeRecords, OrgRole } from '@punyts/statenet/edge';
@@ -16,15 +17,17 @@ export interface TestEdge extends RunningPgEdge {
  * `startPgEdge` here
  */
 export async function startTestEdge(options: PgEdgeOptions): Promise<TestEdge> {
-    const { database, embedder, embedEveryMs, coldBytesDir, bytesBucket, bytesRegion, knowledge, ...edge } = options;
+    const { database, embedder, embedEveryMs, coldBytesDir, knowledge, ...edge } = options;
+    const record = options.record ?? memoryObjectStore();
     const agentBrowsers = options.agentBrowser === true && options.browser === undefined ? chromiumAgentBrowsers() : undefined;
     const backend = pgEdgeBackend(database, {
         ...(embedder !== undefined && { embedder }),
         ...(embedEveryMs !== undefined && { embedEveryMs }),
         ...(agentBrowsers !== undefined && { agentBrowsers }),
         ...(coldBytesDir !== undefined && { coldBytesDir }),
-        ...(bytesBucket !== undefined && { bytesBucket }),
-        ...(bytesRegion !== undefined && { bytesRegion }),
+        record,
+        // a test reads the index straight after a save: people's state is written through unless the test asks otherwise
+        writeBehind: options.writeBehind ?? false,
         ...(knowledge !== undefined && { knowledge }),
         report: (message, fields) => options.report.info(message, fields)
     });
@@ -44,7 +47,7 @@ export async function startTestEdge(options: PgEdgeOptions): Promise<TestEdge> {
             })
         });
         if (records === undefined) throw new Error('The edge built no stores');
-        return { ...running, database, index: backend.embeddings?.index, similarity: backend.embeddings?.similarity, records };
+        return { ...running, database, record, index: backend.embeddings?.index, similarity: backend.embeddings?.similarity, records };
     } catch (error) {
         await backend.embeddings?.index.stop().catch(() => undefined);
         await agentBrowsers?.close().catch(() => undefined);

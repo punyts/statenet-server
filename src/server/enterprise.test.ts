@@ -1,4 +1,4 @@
-import { txInstances } from '../testing/txInstances.js';
+import { serverInstances } from '../testing/serverInstances.js';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { magneticAgent } from '@punyts/magnetic-agent';
@@ -300,10 +300,10 @@ describe('Enterprise controls', () => {
         const appId = '00000000-0000-4000-8000-000000000001';
         const now = new Date('2026-11-15T12:00:00Z');
         await magnetic.policies.set(aliceId, orgId, { retentionDays: 30 });
+        for (const person of ['left-person', aliceId]) await serverInstances(magnetic, workspaceId, person, magnetic.owners).write(appId, {}, { route: { screen: 'x' } } as never);
         await magnetic.database.transaction(
             async (tx) => {
                 await tx.query("INSERT INTO chat_entry (workspace_id, app_id, user_id, role, text, at) VALUES ($1, $2, $3, 'person', 'old', $4), ($1, $2, $3, 'person', 'new', $5)", [workspaceId, appId, aliceId, new Date('2026-09-01T00:00:00Z'), new Date('2026-11-14T00:00:00Z')]);
-                for (const person of ['left-person', aliceId]) await txInstances(tx, workspaceId, person, magnetic.owners).write(appId, {}, { route: { screen: 'x' } } as never);
                 await tx.query('UPDATE namespace_head SET updated_at = $2 WHERE workspace_id = $1', [workspaceId, new Date('2026-09-01T00:00:00Z')]);
             },
             { workspaceIds: [workspaceId] }

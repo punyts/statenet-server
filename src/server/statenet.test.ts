@@ -12,7 +12,9 @@ import type { RelayNode } from '@punyts/statenet';
 import { appPageOf, EDITOR_INPUTS, SecretBox } from '@punyts/statenet/edge';
 import { startStatenetAggregate, StatenetAuthority } from '@punyts/statenet/node';
 import type { StatenetAggregate } from '@punyts/statenet/node';
-import { aggregateStorage, PgAuthorityKeys, PgDirectory } from '@punyts/statenet-pg';
+import { grantKeys, PgAuthorityKeys, recordReader, recordWriter } from '@punyts/statenet-pg';
+import { memoryObjectStore } from '@punyts/state-sync/authority';
+import type { ObjectStore } from '@punyts/state-sync/authority';
 import { workspaceSaves } from '@punyts/stateui-pg';
 import type { Database } from '@punyts/statenet-pg';
 import { ALL_MIGRATIONS } from '../storage/db.js';
@@ -25,9 +27,18 @@ import { TEST_SYSTEM_SEED } from '../testing/product.js';
 const silent = { info: (message: string, fields?: unknown) => (process.env['STATENET_DEBUG'] === undefined ? undefined : console.log('REPORT', message, JSON.stringify(fields))) };
 const SECRET = 'statenet-test-secret-key-0123456789';
 
-/** The aggregate as `magnetic aggregate` starts it, as the aggregate's role, without search */
-const startAggregate = (db: Database): Promise<StatenetAggregate> =>
-    startStatenetAggregate({ nodeId: 'aggregate-1', authority: new StatenetAuthority(new PgAuthorityKeys(db, new SecretBox(SECRET))), directory: new PgDirectory(db), storage: aggregateStorage(db, workspaceSaves({ announceAs: 'aggregate-1' })), host: '127.0.0.1', port: 0, rereadMs: 150, report: silent.info });
+/** The aggregate as `statenet-server aggregate` starts it, as the aggregate's role, without search, writing `record` */
+const startAggregate = (db: Database, record: ObjectStore): Promise<StatenetAggregate> =>
+    startStatenetAggregate({
+        nodeId: 'aggregate-1',
+        authority: new StatenetAuthority(new PgAuthorityKeys(db, new SecretBox(SECRET), record)),
+        storage: recordWriter(db, record, { node: 'aggregate-1', readModels: workspaceSaves({ announceAs: 'aggregate-1' }) }).storage,
+        grantKeys: () => grantKeys(db),
+        host: '127.0.0.1',
+        port: 0,
+        rereadMs: 150,
+        report: silent.info
+    });
 const noBrowser: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
@@ -108,6 +119,8 @@ async function signIn(origin: string, user: string): Promise<string> {
  */
 describe('several Magnetic servers on one database', () => {
     let test: TestDatabase;
+    /** The record the aggregate writes and the servers read */
+    const record = memoryObjectStore();
     let roles: RoleDatabases;
     let aggregate: StatenetAggregate;
     let relay: RelayNode;
@@ -127,6 +140,7 @@ describe('several Magnetic servers on one database', () => {
             starter: 'none',
             browser: noBrowser,
             secretKey: SECRET,
+            record,
             statenet: { meshPort: 0, heartbeatMs: 150, leaseMs: 1_500, group: 'magnetic', relays: [relay.meshUrl] }
         });
 
@@ -134,9 +148,9 @@ describe('several Magnetic servers on one database', () => {
         test = await edgeTestDatabase();
         roles = await roleDatabases(test);
         // The statenet's authority, which the first server would make: the aggregate's role may not
-        const authority = new StatenetAuthority(new PgAuthorityKeys(test.db, new SecretBox(SECRET)));
+        const authority = new StatenetAuthority(new PgAuthorityKeys(test.db, new SecretBox(SECRET), record));
         await authority.publicKey();
-        aggregate = await startAggregate(roles.aggregate);
+        aggregate = await startAggregate(roles.aggregate, record);
         const relayKeys = generateKeyPair();
         const issued = await authority.issue('relay-1', 'relay', relayKeys.publicKey);
         relay = await startRelayNode({ nodeId: 'relay-1', keys: relayKeys, certificate: issued.certificate, authorityPublicKey: issued.authorityPublicKey, parents: [aggregate.url], host: '127.0.0.1', meshPort: 0 });
@@ -256,10 +270,7 @@ describe('several Magnetic servers on one database', () => {
         const app = await newApp(two, 'accounts');
         await one.owners.ensure(aliceId);
         const address = `${one.owners.of(aliceId)}/instance/${app.id}.test`;
-        await two.database.query(
-            "INSERT INTO namespace_owner (address, node, epoch, lease_until) VALUES ($1, 'gone-in-the-deploy', 7, now() + interval '1 second') ON CONFLICT (address) DO UPDATE SET node = EXCLUDED.node, epoch = EXCLUDED.epoch, lease_until = EXCLUDED.lease_until",
-            [address]
-        );
+        await aggregate.coordinator.ownership.take(address, 'gone-in-the-deploy', 1_000);
 
         // Act: what Your apps does, as the first request after the restart
         const authority = await (await two.workspaces.get(aliceId)).instanceViews.authority(app);
@@ -306,7 +317,7 @@ describe('several Magnetic servers on one database', () => {
         );
 
         // Assert
-        await vi.waitFor(async () => expect((await test.db.query('SELECT 1 FROM state_node WHERE address = $1 AND value::text LIKE $2', [address, '%through the aggregate%'])).rowCount).toBe(1), { timeout: 5_000 });
+        await vi.waitFor(async () => expect(JSON.stringify((await recordReader(test.db, record).load(address))?.state)).toContain('through the aggregate'), { timeout: 5_000 });
         expect(aggregate.node.aggregate.stats().saves).toBeGreaterThan(savesBefore);
         expect(await direct).toMatch(/permission denied/);
         expect((await test.db.query('SELECT workspace_id::text AS w FROM statenet_namespace WHERE address = $1', [address])).rows).toEqual([{ w: aliceId }]);
@@ -370,6 +381,8 @@ const freePort = (): Promise<number> =>
  */
 describe('Magnetic servers in two groups', () => {
     let test: TestDatabase;
+    /** The record the aggregate writes and the servers read */
+    const record = memoryObjectStore();
     let roles: RoleDatabases;
     let aggregate: StatenetAggregate;
     const relays: RelayNode[] = [];
@@ -389,15 +402,16 @@ describe('Magnetic servers in two groups', () => {
             starter: 'none',
             browser: noBrowser,
             secretKey: SECRET,
+            record,
             statenet: { meshPort: 0, heartbeatMs: 150, leaseMs: 1_500, group, relays: [relay.meshUrl] }
         });
 
     beforeAll(async () => {
         test = await edgeTestDatabase();
         roles = await roleDatabases(test);
-        const authority = new StatenetAuthority(new PgAuthorityKeys(test.db, new SecretBox(SECRET)));
+        const authority = new StatenetAuthority(new PgAuthorityKeys(test.db, new SecretBox(SECRET), record));
         await authority.publicKey();
-        aggregate = await startAggregate(roles.aggregate);
+        aggregate = await startAggregate(roles.aggregate, record);
         for (const id of ['relay-east', 'relay-west']) {
             const keys = generateKeyPair();
             const port = await freePort();
@@ -421,7 +435,8 @@ describe('Magnetic servers in two groups', () => {
 
     it('should list the relays under the aggregate and each server under its relay, with no row written by hand', async () => {
         // Arrange
-        const rows = async () => (await test.db.query<{ id: string; role: string; parent: string | null; endpoint: string; group_name: string }>('SELECT id, role, parent, endpoint, group_name FROM statenet_node ORDER BY id')).rows;
+        const rows = async () =>
+            (await aggregate.coordinator.directory.view()).nodes.map((node) => ({ id: node.id, role: node.role, parent: node.parent ?? null, endpoint: node.endpoint ?? '', group_name: node.group ?? '' })).sort((a, b) => a.id.localeCompare(b.id));
 
         // Act
         await vi.waitFor(async () => expect((await rows()).filter((row) => row.parent !== null)).toHaveLength(4), { timeout: 5_000 });
@@ -442,7 +457,7 @@ describe('Magnetic servers in two groups', () => {
 
     it('should give a view at a server of one group the instance a server of the other group runs, through the relays', async () => {
         // Arrange
-        await vi.waitFor(async () => expect((await test.db.query('SELECT 1 FROM statenet_node WHERE parent IS NOT NULL')).rowCount).toBe(4), { timeout: 5_000 });
+        await vi.waitFor(async () => expect((await aggregate.coordinator.directory.view()).nodes.filter((node) => node.parent !== undefined)).toHaveLength(4), { timeout: 5_000 });
         await east.statenet?.refresh();
         await west.statenet?.refresh();
         const services = await east.workspaces.get(aliceId);

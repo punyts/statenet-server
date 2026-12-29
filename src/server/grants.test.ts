@@ -1,6 +1,6 @@
 import { checkAccess, readGrant } from '@punyts/state-sync/authority';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
-import { txInstances } from '../testing/txInstances.js';
+import { serverInstances } from '../testing/serverInstances.js';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { orgSubject } from '@punyts/statenet/edge';
@@ -134,7 +134,7 @@ describe('Grants of state', () => {
         await setMember(magnetic, org.id, bobId, 'member');
         const made = await json(`/orgs/${org.id}/apps`, alice, 'POST', { name: 'Tickets' });
         const appId = ((await made.json()) as { id: string }).id;
-        await magnetic.database.transaction((tx) => txInstances(tx, org.workspaceId, bobId, magnetic.owners).write(appId, {}, { route: { screen: 'list' } } as never), { workspaceIds: [org.workspaceId] });
+        await serverInstances(magnetic, org.workspaceId, bobId, magnetic.owners).write(appId, {}, { route: { screen: 'list' } } as never);
 
         // Act
         const viewed = await json(`/orgs/${org.id}/apps/${appId}/instances/${bobId}`, alice, 'GET');

@@ -3,14 +3,15 @@ import * as components from '@punyts/stateui-components';
 import { createFileByteStore } from '@punyts/statenet';
 import { magneticAgent } from '@punyts/magnetic-agent';
 import { MARKET_SEED_DIR, magneticMarket } from '@punyts/magnetic-market';
-import { createS3ByteObjects, startEdge } from '@punyts/statenet/edge';
-import type { ByteObjects } from '@punyts/state-sync/authority';
+import { createS3ObjectStore, startEdge } from '@punyts/statenet/edge';
+import { memoryObjectStore } from '@punyts/state-sync/authority';
+import type { ObjectStore } from '@punyts/state-sync/authority';
 import type { AgentBrowsers, EdgeAgentOptions, EdgeBackend, EdgeMarketOptions, EdgeOptions, EdgeSearch, EdgeStores, RunningEdge } from '@punyts/statenet/edge';
 import { GUIDE_FALLBACK_TOPIC, GUIDE_TOPICS, readStateUiLibrary } from '@punyts/statenet/stateui';
 import { BrowserPreview, SharedChromium } from '@punyts/stateui-mcp';
 import type { StateUiLibrary } from '@punyts/statenet/stateui';
-import { aggregateStorage, assertMigrated, localClaims, patientNode, PgAuthorityKeys, PgDirectory, PgNamespaceWorkspaces, PgOwnershipStore, PgOwnerStore } from '@punyts/statenet-pg';
-import type { Database } from '@punyts/statenet-pg';
+import { assertMigrated, PgAuthorityKeys, PgNamespaceWorkspaces, PgOwnerStore, recordReader, recordWriter } from '@punyts/statenet-pg';
+import type { Database, NamespaceReader, RecordWriter } from '@punyts/statenet-pg';
 import {
     Accounts,
     Admin,
@@ -41,7 +42,7 @@ import {
 import { Chats, databaseExclusive, OwnerKeys, pgRetentionRows, pgWorkspaceRows } from '@punyts/statenet-pg/edge';
 import { PgEdgeRecordStorage } from '@punyts/statenet-pg';
 import { STATEUI_WORKSPACE_EXPORTS, STATEUI_WORKSPACE_TABLES } from '@punyts/stateui-pg';
-import { CatalogEmbeddings, EMBEDDING_SOURCES, EmbeddingIndex, KnowledgeIndex, knowledgeTool, listenToPartChanges, RecordSimilarity, Search, SIMILAR_PROCEDURE, similarProcedure, similarTool, workspaceSaves } from '@punyts/stateui-pg';
+import { CatalogEmbeddings, embeddingSources, EmbeddingIndex, KnowledgeIndex, knowledgeTool, listenToPartChanges, RecordSimilarity, Search, SIMILAR_PROCEDURE, similarProcedure, similarTool, workspaceSaves } from '@punyts/stateui-pg';
 import type { Embedder, KnowledgeChunk, KnowledgeCorpus } from '@punyts/stateui-pg';
 import { pgEdgeStores } from './edgeStores.js';
 import { ALL_MIGRATIONS } from './storage/db.js';
@@ -88,12 +89,13 @@ export interface PgEdgeBackendOptions {
      */
     readonly coldBytesDir?: string;
     /**
-     * The S3 bucket that holds the contents of byte values, as `<bucket>` or `<bucket>/<prefix>`
-     * (docs/design/statenet-media.md, "Byte contents in an object store"); absent, they are kept in Postgres
+     * The record (docs/design/statenet-persistence.md): where every namespace of people's state and the contents of
+     * byte values are kept, a folder per workspace. An S3 bucket (`bucketObjects`) hosted, a folder
+     * (`createFileObjectStore`) on one machine
      */
-    readonly bytesBucket?: string;
-    /** The bucket's region; absent, the machine's AWS settings give it */
-    readonly bytesRegion?: string;
+    readonly record: ObjectStore;
+    /** False writes people's state through to the record before a save is answered (`RecordWriterOptions.writeBehind`); true by default */
+    readonly writeBehind?: boolean;
     /**
      * The product's knowledge corpus (`readKnowledgeCorpus(<product>/knowledge)`, docs/design/magnetic-knowledge.md):
      * with an embedder, the agent gets `knowledge_search` over it and the guide's topics
@@ -126,17 +128,26 @@ export interface PgEdgeBackend extends EdgeBackend {
 }
 
 /** S3 byte objects for `<bucket>` or `<bucket>/<prefix>`, in the region the machine's AWS settings give */
-export const bucketObjects = (bucket: string, region?: string): ByteObjects => {
+export const bucketObjects = (bucket: string, region?: string): ObjectStore => {
     const [name, ...rest] = bucket.split('/');
-    return createS3ByteObjects({ bucket: name as string, ...(region !== undefined && { region }), ...(rest.length > 0 && { prefix: `${rest.join('/').replace(/\/$/, '')}/` }) });
+    return createS3ObjectStore({ bucket: name as string, ...(region !== undefined && { region }), ...(rest.length > 0 && { prefix: `${rest.join('/').replace(/\/$/, '')}/` }) });
 };
 
-export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}): PgEdgeBackend {
+export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions): PgEdgeBackend {
     const { embedder } = options;
     // one cold store for every workspace: its owners keep folders of their own
     const coldBytes = options.coldBytesDir === undefined ? undefined : createFileByteStore(options.coldBytesDir);
-    const byteObjects = options.bytesBucket === undefined ? undefined : bucketObjects(options.bytesBucket, options.bytesRegion);
+    const objectStore = options.record;
     const embed = embedder !== undefined;
+    /** The record writer of an aggregate in this process (a server without relays), made once */
+    let writer: RecordWriter | undefined;
+    const reader = recordReader(db, objectStore);
+    /**
+     * A namespace as the record holds it: through this process's writer when it has one, so a save it answered is read
+     * at once, else from the bucket (a server in a mesh reads what the aggregate wrote; the edge's records are written
+     * through, the rest may be a second behind)
+     */
+    const record: NamespaceReader = { load: (address) => (writer?.storage ?? reader).load(address) };
     let embeddings: PgEdgeBackend['embeddings'];
     /** One holder at a time per key across the servers of the database: the edge's and the knowledge load's */
     const exclusive = databaseExclusive(db);
@@ -150,7 +161,7 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
         },
         stores: (context): EdgeStores => {
             const { records, numbers } = context;
-            const access = pgEdgeStores(db, records, numbers);
+            const access = pgEdgeStores(db, records, numbers, record, objectStore);
             const { permissions } = access;
             const orgs = new Orgs(records, permissions);
             const policies = new OrgPolicies(records, context.models, context.removeState, pgRetentionRows(db));
@@ -169,7 +180,7 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
                 packLicences: new PackLicences(records),
                 budgets: new Budgets(records, context.budgets),
                 chats: new Chats(db, { embed }),
-                keys: new OwnerKeys(db, context.box),
+                keys: new OwnerKeys(db, context.box, objectStore),
                 stamps: new Stamps(records),
                 grants: new Grants(records, numbers),
                 shareAnswers: new ShareAnswers(records, permissions),
@@ -184,26 +195,29 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
                 scim: new OrgScim(records, orgs),
                 scimDirectory,
                 signInRules: new SignInRules(records, domains, policies, scimDirectory),
-                lifecycle: new OrgLifecycle(records, permissions, pgWorkspaceRows(db, { workspaceTables: STATEUI_WORKSPACE_TABLES, workspaceExports: STATEUI_WORKSPACE_EXPORTS }))
+                lifecycle: new OrgLifecycle(records, permissions, pgWorkspaceRows(db, record, { workspaceTables: STATEUI_WORKSPACE_TABLES, workspaceExports: STATEUI_WORKSPACE_EXPORTS }))
             };
         },
-        records: new PgEdgeRecordStorage(db),
+        records: new PgEdgeRecordStorage(db, record, objectStore),
         exclusive,
         owners: new PgOwnerStore(db),
         node: {
-            authorityKeys: (box) => new PgAuthorityKeys(db, box),
-            directory: new PgDirectory(db),
-            ownership: () => new PgOwnershipStore(db),
+            authorityKeys: (box) => new PgAuthorityKeys(db, box, objectStore),
             namespaces: new PgNamespaceWorkspaces(db),
-            aggregateStorage: (announceAs) => aggregateStorage(db, workspaceSaves({ embedParts: embed, embedRecords: embed, announceAs })),
-            localClaims: (node) => localClaims(db, node),
-            patientNode: (node) => patientNode(node),
+            aggregateStorage: (announceAs) => {
+                if (writer === undefined) {
+                    writer = recordWriter(db, objectStore, { node: announceAs, ...(options.writeBehind !== undefined && { writeBehind: options.writeBehind }), readModels: workspaceSaves({ embedParts: embed, embedRecords: embed, announceAs, record }) });
+                    // a save the record took and the index missed (a crash between them) is indexed now
+                    writer.catchUp().catch((error: unknown) => options.report?.('The record index did not catch up', { reason: error instanceof Error ? error.message : String(error) }));
+                }
+                return writer.storage;
+            },
             partChanges: (source, listener, onResync) => listenToPartChanges(db, source, listener, { onResync })
         },
-        workspaceStorage: (workspaceId, storage) => pgWorkspaceStorage(db, workspaceId, { ...storage, ...(coldBytes !== undefined && { coldBytes }), ...(byteObjects !== undefined && { byteObjects }) }),
+        workspaceStorage: (workspaceId, storage) => pgWorkspaceStorage(db, workspaceId, { ...storage, record, objectStore, ...(coldBytes !== undefined && { coldBytes }) }),
         ...(embedder !== undefined && {
             search: (access, owners): EdgeSearch => {
-                const index = new EmbeddingIndex(db, embedder, EMBEDDING_SOURCES, { ...(options.report !== undefined && { report: options.report }) });
+                const index = new EmbeddingIndex(db, embedder, embeddingSources(record), { ...(options.report !== undefined && { report: options.report }) });
                 const search = new Search(db, index, access);
                 /** The records of an app's data binding by meaning: logic's `similar` call and the agent's `data_similar` */
                 const similarity = new RecordSimilarity(index, owners);
@@ -237,7 +251,9 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions = {}):
     };
 }
 
-export interface PgEdgeOptions extends Omit<EdgeOptions, 'backend'>, Omit<PgEdgeBackendOptions, 'report' | 'agentBrowsers'> {
+export interface PgEdgeOptions extends Omit<EdgeOptions, 'backend'>, Omit<PgEdgeBackendOptions, 'report' | 'agentBrowsers' | 'record'> {
+    /** The record (`PgEdgeBackendOptions.record`); a record in memory when absent, for tests: the CLI always gives one */
+    readonly record?: ObjectStore;
     /** The database, migrated (`migrate(db, ALL_MIGRATIONS)`); the server does not close it */
     readonly database: Database;
 }
@@ -245,6 +261,8 @@ export interface PgEdgeOptions extends Omit<EdgeOptions, 'backend'>, Omit<PgEdge
 export interface RunningPgEdge extends RunningEdge {
     /** The database the server was given */
     readonly database: Database;
+    /** The record the server writes and reads people's state in */
+    readonly record: ObjectStore;
     /** The embedding index of search; absent without an embedder */
     readonly index: EmbeddingIndex | undefined;
     /** The records of a data binding by meaning; absent without an embedder */
@@ -263,7 +281,8 @@ export function withMagneticMarket(market: EdgeMarketOptions | undefined): EdgeM
 
 /** Starts the browser edge over a Postgres database (`pgEdgeBackend`), with Magnetic's agent and market */
 export async function startPgEdge(options: PgEdgeOptions): Promise<RunningPgEdge> {
-    const { database, embedder, embedEveryMs, coldBytesDir, bytesBucket, bytesRegion, knowledge, ...edge } = options;
+    const { database, embedder, embedEveryMs, coldBytesDir, knowledge, ...edge } = options;
+    const record = options.record ?? memoryObjectStore();
     // The agent's own Chromium only when it has one and no test gives it a browser
     const agentBrowsers = options.agentBrowser === true && options.browser === undefined ? chromiumAgentBrowsers() : undefined;
     const backend = pgEdgeBackend(database, {
@@ -271,13 +290,13 @@ export async function startPgEdge(options: PgEdgeOptions): Promise<RunningPgEdge
         ...(embedEveryMs !== undefined && { embedEveryMs }),
         ...(agentBrowsers !== undefined && { agentBrowsers }),
         ...(coldBytesDir !== undefined && { coldBytesDir }),
-        ...(bytesBucket !== undefined && { bytesBucket }),
-        ...(bytesRegion !== undefined && { bytesRegion }),
+        record,
+        ...(options.writeBehind !== undefined && { writeBehind: options.writeBehind }),
         ...(knowledge !== undefined && { knowledge }),
         report: (message, fields) => options.report.info(message, fields)
     });
     try {
-        return { ...(await startEdge({ ...edge, agent: withMagneticAgent(edge.agent), market: withMagneticMarket(edge.market), backend })), database, index: backend.embeddings?.index, similarity: backend.embeddings?.similarity };
+        return { ...(await startEdge({ ...edge, agent: withMagneticAgent(edge.agent), market: withMagneticMarket(edge.market), backend })), database, record, index: backend.embeddings?.index, similarity: backend.embeddings?.similarity };
     } catch (error) {
         // A start that failed leaves no browser or embedding worker running
         await backend.embeddings?.index.stop().catch(() => undefined);

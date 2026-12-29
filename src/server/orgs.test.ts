@@ -1,4 +1,4 @@
-import { txInstances } from '../testing/txInstances.js';
+import { serverInstances } from '../testing/serverInstances.js';
 import { randomUUID } from 'node:crypto';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -169,14 +169,9 @@ describe('Orgs over HTTP', () => {
         const appId = ((await made.json()) as { id: string }).id;
         await send(`/orgs/${orgId}/apps/${appId}/access`, alice, 'POST', { principalKind: 'user', principalId: bobId, permission: 'use' });
         const workspaceId = (await magnetic.orgs.get(orgId))?.workspaceId as string;
-        await magnetic.database.transaction(
-            async (tx) => {
-                const bobState = txInstances(tx, workspaceId, bobId, magnetic.owners);
-                await bobState.write(appId, {}, { route: { screen: 'list' } } as never);
-                await bobState.writeData(appId, 'drafts', { model: 'draft', records: { d1: { title: 'Printer jam' } } } as never);
-            },
-            { workspaceIds: [workspaceId] }
-        );
+        const bobState = serverInstances(magnetic, workspaceId, bobId, magnetic.owners);
+        await bobState.write(appId, {}, { route: { screen: 'list' } } as never);
+        await bobState.writeData(appId, 'drafts', { model: 'draft', records: { d1: { title: 'Printer jam' } } } as never);
 
         // Act
         const listed = await send(`/orgs/${orgId}/apps/${appId}/instances`, alice, 'GET');

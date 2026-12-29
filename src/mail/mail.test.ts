@@ -1,3 +1,4 @@
+import { memoryObjectStore } from '@punyts/state-sync/authority';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
@@ -153,7 +154,8 @@ describe("The server's own orgs", () => {
         // Arrange
         const mailer = memoryMailer();
         const serverOrgs = [{ slug: 'acme', pages: true as const, monthlyBudget: 50 }];
-        const start = (): Promise<TestEdge> => startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, starter: 'none', browser: noBrowser, mailer, admins: ['owner@example.com'], serverOrgs });
+        const record = memoryObjectStore();
+        const start = (): Promise<TestEdge> => startTestEdge({ record, systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, starter: 'none', browser: noBrowser, mailer, admins: ['owner@example.com'], serverOrgs });
 
         // Act: two starts, as after a deploy
         const first = await start();

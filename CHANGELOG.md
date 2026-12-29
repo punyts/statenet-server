@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- **The record.** The servers and the aggregate share one record (`--record-bucket`, `--record-region`,
+  `--record-dir`; `EDGE_RECORD_*`), and `--bytes-bucket` is gone. Breaking. The route tests write through
+  (`writeBehind: false`). Tests: `src/server/statenet.test.ts`, the route tests.
+- **Migrating moves the state to the record.** `migrate` and `--migrate` write what Postgres kept before the record
+  to it, read from the tables as they are, before the migrations drop them, and index the record after. Test:
+  statenet-pg's `moveToRecord.test.ts`.
 - **`--bytes-bucket` keeps file contents in S3.** With `--bytes-bucket <bucket>[/<prefix>]` (`EDGE_BYTES_BUCKET`) and
   `--bytes-region` (`EDGE_BYTES_REGION`), every workspace's byte store keeps contents in the bucket and only their rows
   in Postgres. Test: `src/options.test.ts`.

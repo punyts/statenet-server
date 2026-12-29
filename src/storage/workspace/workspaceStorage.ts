@@ -1,11 +1,11 @@
 import { isAppId, NamespaceUiInstanceRepository, userStateAddress } from '@punyts/statenet/stateui';
 import type { AppFolderStore, OwnerNames, ServicesStorage } from '@punyts/statenet/stateui';
 import type { WorkspaceNamespaces } from '@punyts/statenet/node';
-import { PgByteStore } from '@punyts/statenet-pg';
+import { PgByteStore, readRecordJson } from '@punyts/statenet-pg';
 import { TieredByteStore } from '@punyts/state-sync/authority';
-import type { ByteObjects, ByteStore } from '@punyts/state-sync/authority';
-import type { Database } from '@punyts/statenet-pg';
-import { PgReleasedBodies } from '@punyts/stateui-pg';
+import type { ObjectStore, ByteStore } from '@punyts/state-sync/authority';
+import type { Database, NamespaceReader } from '@punyts/statenet-pg';
+import { PgReleasedBodies, releaseKey } from '@punyts/stateui-pg';
 import { PgUiErrorLog } from './PgUiErrorLog.js';
 import { lockKey, workspaceDb } from './WorkspaceDb.js';
 import type { WorkspaceDb } from './WorkspaceDb.js';
@@ -22,8 +22,10 @@ export interface PgWorkspaceStorageOptions {
     readonly epochOf?: (address: string) => number | undefined;
     /** The cold tier under the warm byte store (docs/design/statenet-media.md, R5); absent, every byte stays warm */
     readonly coldBytes?: ByteStore;
-    /** Where the contents of byte values are kept instead of `stream_chunk`, such as an S3 bucket */
-    readonly byteObjects?: ByteObjects;
+    /** The record's object store: the contents of byte values, released bodies, dataset settings */
+    readonly objectStore: ObjectStore;
+    /** Where the workspace's namespaces are read whole, for the byte collection: the record */
+    readonly record: NamespaceReader;
 }
 
 /** What an app keeps beside its part: its preview errors; removed with the app (its bytes go with the collection) */
@@ -53,24 +55,30 @@ export function pgWorkspaceStorage(db: Database, workspaceId: string, options: P
     return {
         namespaces,
         instances: (person) => new NamespaceUiInstanceRepository(namespaces, (appId) => userStateAddress(person, appId, options.owners), options.epochOf),
-        // Every value of the workspace that can hold a byte reference, as the collection counts them: its state rows,
-        // pending requests, undo history, logged changes and released part bodies (a library's earlier release keeps
-        // the bytes it named while readers link to it)
+        // Every value of the workspace that can hold a byte reference, as the collection counts them: each namespace the
+        // index lists, whole from the record (its state, pending requests, undo history and log), and released part
+        // bodies (a library's earlier release keeps the bytes it named while readers link to it)
         bytes: {
-            store: ((warm) => (options.coldBytes === undefined ? warm : new TieredByteStore(warm, options.coldBytes)))(new PgByteStore(db, workspaceId, Date.now, options.byteObjects)),
-            states: () =>
-                db.transaction(
-                    async (tx) => {
-                        const nodes = await tx.query<{ value: unknown }>('SELECT value FROM state_node WHERE workspace_id = $1 AND value IS NOT NULL', [workspaceId]);
-                        const heads = await tx.query<{ requests: unknown; history: unknown }>("SELECT requests, history FROM namespace_head WHERE workspace_id = $1 AND (requests::text <> '[]' OR history::text <> '[]')", [workspaceId]);
-                        const logged = await tx.query<{ value: unknown }>("SELECT value FROM state_change WHERE workspace_id = $1 AND value::text LIKE '%\"@bytes\"%'", [workspaceId]);
-                        const released = await tx.query<{ body: unknown }>("SELECT body FROM part_release WHERE workspace_id = $1 AND body::text LIKE '%\"@bytes\"%'", [workspaceId]);
-                        return [...nodes.rows.map((row) => row.value), ...heads.rows.flatMap((row) => [row.requests, row.history]), ...logged.rows.map((row) => row.value), ...released.rows.map((row) => row.body)];
-                    },
+            store: ((warm) => (options.coldBytes === undefined ? warm : new TieredByteStore(warm, options.coldBytes)))(new PgByteStore(db, workspaceId, Date.now, options.objectStore)),
+            states: async () => {
+                const { addresses, released } = await db.transaction(
+                    async (tx) => ({
+                        addresses: (await tx.query<{ address: string }>('SELECT address FROM namespace_head WHERE workspace_id = $1', [workspaceId])).rows.map((row) => row.address),
+                        // the newest bodies are here; an older version's is in the record
+                        released: (await tx.query<{ kind: string; id: string; version: string; body: unknown }>("SELECT kind, id::text, version, body FROM part_release WHERE workspace_id = $1 AND (body IS NULL OR body::text LIKE '%\"@bytes\"%')", [workspaceId])).rows
+                    }),
                     { workspaceIds: [workspaceId] }
-                )
+                );
+                const namespaces: unknown[] = [];
+                for (const address of addresses) {
+                    const stored = await options.record.load(address);
+                    if (stored !== undefined) namespaces.push(stored);
+                }
+                for (const row of released) namespaces.push(row.body ?? (await readRecordJson(options.objectStore, releaseKey(workspaceId, row.kind, row.id, row.version))));
+                return namespaces;
+            }
         },
-        releases: new PgReleasedBodies(db),
+        releases: new PgReleasedBodies(db, options.objectStore),
         errorLog: new PgUiErrorLog(workspace),
         appFolders: new PgAppFolderStore(workspace),
         // Every person's instance of a deleted app and the owner's test run, each namespace whole, at its head's epoch

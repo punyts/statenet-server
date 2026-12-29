@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { join } from 'node:path';
 import { parseOptions, UsageError } from './options.js';
 
 describe('parseOptions', () => {
@@ -32,9 +33,11 @@ describe('parseOptions', () => {
         expect(load).toMatchObject({ command: 'assets', task: { kind: 'assets-load', org: 'synty', dir: 'out/darkFantasy', prune: false }, product: '../magnetic' });
         expect(parseOptions(['assets', 'load', '--org', 'synty', '--prune', 'out/darkFantasy'], {}).task).toEqual({ kind: 'assets-load', org: 'synty', dir: 'out/darkFantasy', prune: true });
         expect(parseOptions([], {}).task).toBeUndefined();
-        expect(parseOptions(['bytes', 'move', '--bytes-bucket', 'b/magnetic', '--drop'], {})).toMatchObject({ command: 'bytes', task: { kind: 'bytes-move', drop: true }, bytesBucket: 'b/magnetic' });
-        expect(parseOptions(['serve'], { EDGE_BYTES_BUCKET: 'b', EDGE_BYTES_REGION: 'us-east-2' })).toMatchObject({ bytesBucket: 'b', bytesRegion: 'us-east-2' });
-        expect(() => parseOptions(['bytes', 'move'], {})).toThrow(UsageError);
+        expect(parseOptions(['bytes', 'move', '--record-bucket', 'b/magnetic', '--drop'], {})).toMatchObject({ command: 'bytes', task: { kind: 'bytes-move', drop: true }, recordBucket: 'b/magnetic' });
+        expect(parseOptions(['serve'], { EDGE_RECORD_BUCKET: 'b', EDGE_RECORD_REGION: 'us-east-2' })).toMatchObject({ recordBucket: 'b', recordRegion: 'us-east-2' });
+        expect(parseOptions(['serve', '--data-dir', 'd'], {}).recordDir).toBe(join('d', 'record'));
+        expect(() => parseOptions(['bytes', 'move', 'now'], {})).toThrow(UsageError);
+        expect(() => parseOptions(['state', 'move'], {})).toThrow(UsageError);
         expect(() => parseOptions(['org', 'create', 'Synty', '--name', 'x'], {})).toThrow(UsageError);
         expect(() => parseOptions(['org', 'create', 'synty'], {})).toThrow(UsageError);
         expect(() => parseOptions(['org', 'bytes', 'synty', 'lots'], {})).toThrow(UsageError);

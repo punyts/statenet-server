@@ -13,10 +13,12 @@ import { listenToLibraries } from '@punyts/statenet/edge';
 import { linkedInProvider } from '@punyts/statenet/edge';
 import { bucketObjects, startPgEdge } from './backend.js';
 import { runHostTask } from './hostTasks.js';
-import { EMBEDDING_SOURCES, EmbeddingIndex, exportKnownEmbeddings, grantAggregateEmbeddings, hashEmbedder, loadKnownEmbeddings, localEmbedder, PART_SOURCE, queueAllRecords, readKnowledgeCorpus, workspaceSaves } from '@punyts/stateui-pg';
+import { embeddingSources, EmbeddingIndex, exportKnownEmbeddings, grantAggregateEmbeddings, hashEmbedder, loadKnownEmbeddings, localEmbedder, PART_SOURCE, queueAllRecords, moveStateUiToRecord, readKnowledgeCorpus, workspaceSaves } from '@punyts/stateui-pg';
 import type { KnownEmbeddingsFile } from '@punyts/stateui-pg';
 import { SEED_OWNERS, seedEmbeddingsFileOf } from '@punyts/statenet';
-import { aggregateStorage, assertMigrated, createDatabase, grantAggregateRole, grantAppRole, migrate, moveStreamsToObjects, PgAuthorityKeys, PgDirectory } from '@punyts/statenet-pg';
+import { assertMigrated, createDatabase, grantAggregateRole, grantAppRole, grantKeys, migrate, moveStreamsToObjects, moveToRecord, indexRecord, PgAuthorityKeys, recordReader, recordWriter } from '@punyts/statenet-pg';
+import type { NamespaceReader } from '@punyts/statenet-pg';
+import { createFileObjectStore } from '@punyts/statenet/edge';
 import type { Embedder } from '@punyts/stateui-pg';
 import { Feedback, StateEdgeRecords } from '@punyts/statenet/edge';
 import { OwnerNumbers } from '@punyts/statenet/node';
@@ -80,7 +82,24 @@ async function main(): Promise<void> {
     const database = createDatabase({ url: options.databaseUrl });
     /** The product's system seed (owner 1) and the file of its vectors */
     const product = options.product === undefined ? undefined : { seed: join(resolve(options.product), 'seed'), embeddings: join(resolve(options.product), 'seed.embeddings.json'), knowledge: join(resolve(options.product), 'knowledge') };
-    const bucketOptions = { ...(options.bytesBucket !== undefined && { bytesBucket: options.bytesBucket }), ...(options.bytesRegion !== undefined && { bytesRegion: options.bytesRegion }) };
+    /** The record (docs/design/statenet-persistence.md): the bucket hosted, a folder on one machine */
+    const record = options.recordBucket !== undefined ? bucketObjects(options.recordBucket, options.recordRegion) : createFileObjectStore(options.recordDir);
+    /**
+     * Applies the migrations. The state Postgres keeps from before the record is written to it first, read from the
+     * tables as they are, since the migrations drop them; the index of the record is built after
+     * (docs/design/statenet-persistence.md, "The move"). On a database moved already both do nothing
+     */
+    const migrateAll = async (print: (line: string) => void) => {
+        const ui = await moveStateUiToRecord(database, record);
+        const moved = await moveToRecord(database, record);
+        if (moved.namespaces + moved.keys + moved.owners + ui.releases + ui.settings > 0)
+            print(`statenet-server: moved ${moved.namespaces} namespaces, ${moved.keys} keys, ${moved.owners} owners, ${ui.releases} released bodies and ${ui.settings} dataset settings to the record\n`);
+        const applied = await migrate(database, ALL_MIGRATIONS);
+        const indexed = await indexRecord(database, record);
+        if (indexed > 0) print(`statenet-server: indexed ${indexed} namespaces of the record\n`);
+        return applied;
+    };
+    const bucketOptions = { record };
     /** Each seed's file of vectors: beside its seed (`seedEmbeddingsFileOf`), the product's system seed's in the product */
     const embeddingsFileOf = (owner: string): string | undefined => (owner !== SEED_OWNERS.system ? seedEmbeddingsFileOf(owner) : product?.embeddings);
     /** EDGE_SECRET_KEY, or the one this data directory keeps, made on first use */
@@ -92,7 +111,7 @@ async function main(): Promise<void> {
     };
     if (options.command === 'migrate') {
         try {
-            const applied = await migrate(database, ALL_MIGRATIONS);
+            const applied = await migrateAll((line) => process.stdout.write(line));
             process.stdout.write(applied.length === 0 ? 'statenet-server: the database is up to date\n' : applied.map((migration) => `statenet-server: applied ${migration.owner} ${String(migration.version).padStart(4, '0')} ${migration.name}\n`).join(''));
             if (options.appRole !== undefined) {
                 await grantAppRole(database, options.appRole, { readOnlyState: options.aggregateRole !== undefined });
@@ -106,7 +125,7 @@ async function main(): Promise<void> {
             // The search index of the configured model is the owner's to make; the servers may not own the table
             const embedder = await embedderOf(options.embedding, options.modelCache);
             if (embedder !== undefined) {
-                await new EmbeddingIndex(database, embedder, EMBEDDING_SOURCES).ensureIndex();
+                await new EmbeddingIndex(database, embedder, embeddingSources(recordReader(database, record))).ensureIndex();
                 process.stdout.write(`statenet-server: the search index of ${embedder.model} is ready\n`);
                 // The vectors the seeds ship for this model (seed-embeddings), so a server does not embed them again
                 for (const owner of Object.values(SEED_OWNERS)) {
@@ -129,7 +148,7 @@ async function main(): Promise<void> {
             // Read from storage only: the feedback is the system owner's edge records, and reading takes no authority
             const numbers = new OwnerNumbers(new PgOwnerStore(database));
             await numbers.load();
-            const entries = await new Feedback(new StateEdgeRecords(new PgEdgeRecordStorage(database), numbers, async () => undefined)).latest(100);
+            const entries = await new Feedback(new StateEdgeRecords(new PgEdgeRecordStorage(database, recordReader(database, record), record), numbers, async () => undefined)).latest(100);
             if (entries.length === 0) process.stdout.write('statenet-server: no feedback yet\n');
             // The oldest first, so the newest ends the output
             for (const entry of entries.reverse()) {
@@ -145,7 +164,7 @@ async function main(): Promise<void> {
             if (options.nodeId === undefined) throw new Error('relay-certificate needs the relay\'s --node-id');
             await assertMigrated(database, ALL_MIGRATIONS);
             const keys = generateKeyPair();
-            const issued = await new StatenetAuthority(new PgAuthorityKeys(database, new SecretBox(await secretKey()))).issue(options.nodeId, 'relay', keys.publicKey, options.relay.region ?? '', options.relay.group, options.relay.endpoint);
+            const issued = await new StatenetAuthority(new PgAuthorityKeys(database, new SecretBox(await secretKey()), record)).issue(options.nodeId, 'relay', keys.publicKey, options.relay.region ?? '', options.relay.group, options.relay.endpoint);
             await mkdir(options.out, { recursive: true });
             const keyFile = join(options.out, `${options.nodeId}.key.json`);
             const certificateFile = join(options.out, `${options.nodeId}.certificate`);
@@ -170,13 +189,24 @@ async function main(): Promise<void> {
         listenToLibraries('statenet-server-aggregate', options.report, (line) => process.stderr.write(line));
         const nodeId = statenet.nodeId ?? 'aggregate-1';
         const embed = options.embedding !== 'off';
-        // its role may write only the state tables and list the relays linked to it; each save keeps the parts' read
-        // model, announces their changes and, with search on, queues the embeddings
+        // it writes the record and its role only the index tables; each save keeps the parts' read model, announces
+        // their changes and, with search on, queues the embeddings. Saves the index missed are taken first
+        const reads: NamespaceReader = { load: (address) => writer.storage.load(address) };
+        const writer = recordWriter(database, record, { node: nodeId, readModels: workspaceSaves({ embedParts: embed, embedRecords: embed, announceAs: nodeId, record: reads }) });
+        const caught = await writer.catchUp();
+        if (caught > 0) process.stderr.write(`statenet-server: the index took ${caught} saves it missed\n`);
+        // and every minute, for a save the index missed while running (Postgres unreachable for a moment)
+        const catching = setInterval(() => {
+            void writer.catchUp().catch((error: unknown) => process.stderr.write(`statenet-server: the index could not catch up: ${error instanceof Error ? error.message : 'error'}\n`));
+        }, 60_000);
+        catching.unref();
         const aggregate = await startStatenetAggregate({
             nodeId,
-            authority: new StatenetAuthority(new PgAuthorityKeys(database, new SecretBox(await secretKey()))),
-            directory: new PgDirectory(database),
-            storage: aggregateStorage(database, workspaceSaves({ embedParts: embed, embedRecords: embed, announceAs: nodeId })),
+            authority: new StatenetAuthority(new PgAuthorityKeys(database, new SecretBox(await secretKey()), record)),
+            storage: writer.storage,
+            grantKeys: () => grantKeys(database),
+            // it may restart beside running servers: it learns their leases before it gives any out (a lease is 10 seconds)
+            recoverMs: 12_000,
             ...(statenet.meshHost === undefined ? {} : { host: statenet.meshHost }),
             port: statenet.meshPort,
             ...(statenet.region === undefined ? {} : { region: statenet.region }),
@@ -187,6 +217,7 @@ async function main(): Promise<void> {
         const stop = (): void => {
             if (stopping) return;
             stopping = true;
+            clearInterval(catching);
             void aggregate
                 .close()
                 .then(() => database.close())
@@ -200,12 +231,12 @@ async function main(): Promise<void> {
     if (options.command === 'reindex') {
         try {
             if (embedder === undefined) throw new Error('reindex needs an embedder: --embedding local or hash');
-            await migrate(database, ALL_MIGRATIONS);
+            await migrateAll((line) => process.stderr.write(line));
             // Every part, chat entry and embedded record field of every workspace: the migration owner role sees past row-level security
             await database.query("INSERT INTO embedding_job (workspace_id, source_kind, source_id) SELECT workspace_id, $1, kind || '/' || id FROM part", [PART_SOURCE]);
             await database.query('INSERT INTO embedding_job (workspace_id, source_kind, source_id) SELECT workspace_id, $1, id::text FROM chat_entry', [CHAT_SOURCE]);
-            await queueAllRecords(database);
-            const index = new EmbeddingIndex(database, embedder, EMBEDDING_SOURCES);
+            await queueAllRecords(database, recordReader(database, record));
+            const index = new EmbeddingIndex(database, embedder, embeddingSources(recordReader(database, record)));
             await index.drain();
             process.stdout.write(`statenet-server: everything is embedded with ${embedder.model}\n`);
         } finally {
@@ -216,10 +247,10 @@ async function main(): Promise<void> {
     if (options.command === 'seed-embeddings') {
         try {
             if (embedder === undefined) throw new Error('seed-embeddings needs an embedder: --embedding local or hash');
-            await migrate(database, ALL_MIGRATIONS);
-            const index = new EmbeddingIndex(database, embedder, EMBEDDING_SOURCES);
+            await migrateAll((line) => process.stderr.write(line));
+            const index = new EmbeddingIndex(database, embedder, embeddingSources(recordReader(database, record)));
             // The record fields models mark `embed: true`; the export keeps the seeds' only
-            await queueAllRecords(database);
+            await queueAllRecords(database, recordReader(database, record));
             for (const owner of Object.values(SEED_OWNERS)) {
                 const path = embeddingsFileOf(owner);
                 if (path === undefined) continue;
@@ -245,7 +276,7 @@ async function main(): Promise<void> {
         return;
     }
     if (options.migrate) {
-        for (const migration of await migrate(database, ALL_MIGRATIONS)) process.stderr.write(`statenet-server: applied ${migration.owner} ${String(migration.version).padStart(4, '0')} ${migration.name}\n`);
+        for (const migration of await migrateAll((line) => process.stderr.write(line))) process.stderr.write(`statenet-server: applied ${migration.owner} ${String(migration.version).padStart(4, '0')} ${migration.name}\n`);
     }
     const reporter = createReporter({ categories: ['info', 'warning', 'error'] });
     reporter.addListener((_timestamp, category, message, details) => {
@@ -255,7 +286,7 @@ async function main(): Promise<void> {
     listenToLibraries('statenet-server', options.report, (line) => process.stderr.write(line));
     if (options.task?.kind === 'bytes-move') {
         try {
-            const moved = await moveStreamsToObjects(database, bucketObjects(options.bytesBucket as string, options.bytesRegion), {
+            const moved = await moveStreamsToObjects(database, record, {
                 drop: options.task.drop,
                 print: (line) => process.stdout.write(`statenet-server: ${line}\n`)
             });

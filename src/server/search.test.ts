@@ -1,3 +1,4 @@
+import { memoryObjectStore } from '@punyts/state-sync/authority';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { hashEmbedder, Search, similarTool } from '@punyts/stateui-pg';
@@ -209,7 +210,7 @@ describe('Knowledge search', () => {
     it("should give the agent knowledge_search over the product's corpus and the guide's topics", async () => {
         // Arrange
         const knowledge = { chunks: [{ id: 'catalog/b_dental', kind: 'business', source: 'research/catalog.json', title: 'Dental practice', text: 'Business. Health care. Apps: patient chart, claims billing, appointments.' }], vectors: [] };
-        const backend = pgEdgeBackend(await freshDb(), { embedder: hashEmbedder(), embedEveryMs: 60_000, knowledge });
+        const backend = pgEdgeBackend(await freshDb(), { embedder: hashEmbedder(), embedEveryMs: 60_000, knowledge, record: memoryObjectStore() });
         const search = backend.search?.({ workspacesOf: async () => [], permission: async () => undefined } as never, {} as never);
         const tool = search?.tools('alice', 'workspace', {} as never).find((candidate) => candidate.name === 'knowledge_search');
 

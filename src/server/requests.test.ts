@@ -98,7 +98,7 @@ describe('Requests of people using your apps (docs/design/statenet-requests.md, 
 
     beforeAll(async () => {
         database = await edgeTestDatabase();
-        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob', 'carol'], starter: 'none', browser: noBrowser, secretKey: 'a test secret key of some length' });
+        magnetic = await startPgEdge({ writeBehind: false, systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob', 'carol'], starter: 'none', browser: noBrowser, secretKey: 'a test secret key of some length' });
         grants = magnetic.stateGrants as StateGrants;
         alice = await signIn('alice');
         carol = await signIn('carol');

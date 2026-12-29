@@ -4,11 +4,13 @@ import { readAll } from '@punyts/state-sync/authority';
 import { createStatenetParts, starterId } from '@punyts/statenet/stateui';
 import type { ServicesStorage, StatenetParts, UiPartRepository } from '@punyts/statenet/stateui';
 import { workspaceSaves } from '@punyts/stateui-pg';
-import { PgEpochStorage, PgByteStore } from '@punyts/statenet-pg';
+import { PgByteStore } from '@punyts/statenet-pg';
+import { memoryObjectStore } from '@punyts/state-sync/authority';
+import { testRecord } from '@punyts/statenet-pg/testing';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { Chats } from '@punyts/statenet-pg/edge';
 import { StateWriter } from '@punyts/statenet/node';
-import { aggregateStorage, PgNamespaceWorkspaces } from '@punyts/statenet-pg';
+import { PgNamespaceWorkspaces } from '@punyts/statenet-pg';
 import { pgWorkspaceStorage } from '../storage/workspace/workspaceStorage.js';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { NO_BROWSER, startTestEdge } from '../testing/edge.js';
@@ -29,7 +31,7 @@ let opened: Map<string, StatenetParts>;
 beforeEach(async () => {
     test = await edgeTestDatabase();
     opened = new Map();
-    edge = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, starter: 'none', browser: NO_BROWSER });
+    edge = await startTestEdge({ record, systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, starter: 'none', browser: NO_BROWSER });
     orgs = edge.stores.orgs;
     access = edge.access;
     const { accounts } = edge.stores;
@@ -48,14 +50,14 @@ afterEach(async () => {
 async function partsOf(workspaceId: string): Promise<UiPartRepository> {
     let found = opened.get(workspaceId);
     if (found === undefined) {
-        found = createStatenetParts({ ownerId: workspaceId, storage: new PgEpochStorage(test.db, () => workspaceId, 1000, workspaceSaves()) });
+        found = createStatenetParts({ ownerId: workspaceId, storage: testRecord(test.db, () => workspaceId, workspaceSaves(), record) });
         opened.set(workspaceId, found);
     }
     return found.parts;
 }
 
 /** A workspace's instances */
-const storageOf = (workspaceId: string): ServicesStorage => pgWorkspaceStorage(test.db, workspaceId, { namespaces: stateOf().forWorkspace(workspaceId) });
+const storageOf = (workspaceId: string): ServicesStorage => pgWorkspaceStorage(test.db, workspaceId, { namespaces: stateOf().forWorkspace(workspaceId), record: testRecord(test.db, () => workspaceId, undefined, record), objectStore: record });
 
 async function appIn(workspaceId: string, name: string): Promise<string> {
     const parts = await partsOf(workspaceId);
@@ -66,7 +68,9 @@ async function appIn(workspaceId: string, name: string): Promise<string> {
 }
 
 /** People's state changed as a server changes it: through an aggregate */
-const stateOf = (): StateWriter => new StateWriter(new PgNamespaceWorkspaces(test.db), createAggregate(aggregateStorage(test.db, workspaceSaves({ embedRecords: false }))));
+const stateOf = (): StateWriter => new StateWriter(new PgNamespaceWorkspaces(test.db), createAggregate(testRecord(test.db, async (address) => (await new PgNamespaceWorkspaces(test.db).of(address)) as string, workspaceSaves({ embedRecords: false }), record)));
+/** The record every workspace's namespaces are in */
+const record = memoryObjectStore();
 
 const status = async (work: Promise<unknown>): Promise<number | undefined> => work.then(() => undefined).catch((error: unknown) => (error instanceof OrgError ? error.status : -1));
 

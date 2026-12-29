@@ -3,11 +3,13 @@ import { createAggregate } from '@punyts/statenet';
 import { createStatenetParts, testPersonOf } from '@punyts/statenet/stateui';
 import type { ServicesStorage, StatenetParts, UiPartRepository } from '@punyts/statenet/stateui';
 import { workspaceSaves } from '@punyts/stateui-pg';
-import { createDatabase, PgEpochStorage } from '@punyts/statenet-pg';
+import { createDatabase } from '@punyts/statenet-pg';
+import { memoryObjectStore } from '@punyts/state-sync/authority';
+import { testRecord } from '@punyts/statenet-pg/testing';
 import type { Database } from '@punyts/statenet-pg';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { StateWriter } from '@punyts/statenet/node';
-import { aggregateStorage, PgNamespaceWorkspaces } from '@punyts/statenet-pg';
+import { PgNamespaceWorkspaces } from '@punyts/statenet-pg';
 import { edgeTestDatabase } from '../../testing/testDb.js';
 import { pgWorkspaceStorage } from './workspaceStorage.js';
 
@@ -22,10 +24,16 @@ let bobParts: StatenetParts;
 
 /** A workspace's storage on a connection, its namespaces saved through an aggregate as a server saves them */
 const storageOf = (db: Database, workspaceId: string): ServicesStorage =>
-    pgWorkspaceStorage(db, workspaceId, { namespaces: new StateWriter(new PgNamespaceWorkspaces(db), createAggregate(aggregateStorage(db, workspaceSaves()))).forWorkspace(workspaceId) });
+    pgWorkspaceStorage(db, workspaceId, {
+        namespaces: new StateWriter(new PgNamespaceWorkspaces(db), createAggregate(testRecord(db, async (address) => (await new PgNamespaceWorkspaces(db).of(address)) as string, workspaceSaves(), record))).forWorkspace(workspaceId),
+        record: testRecord(db, () => workspaceId, undefined, record), objectStore: record
+    });
+
+/** The record every workspace's namespaces are in */
+const record = memoryObjectStore();
 
 /** A workspace's parts in its namespaces, with the `part` read model */
-const partsOf = (workspaceId: string): StatenetParts => createStatenetParts({ ownerId: workspaceId, storage: new PgEpochStorage(test.db, () => workspaceId, 1000, workspaceSaves()) });
+const partsOf = (workspaceId: string): StatenetParts => createStatenetParts({ ownerId: workspaceId, storage: testRecord(test.db, () => workspaceId, workspaceSaves(), record) });
 
 beforeAll(async () => {
     test = await edgeTestDatabase();

@@ -1,4 +1,5 @@
 import { isIP } from 'node:net';
+import { join } from 'node:path';
 import { AGENT_WEB_MODES } from '@punyts/statenet/edge';
 import type { AgentWeb } from '@punyts/statenet/edge';
 import { parseCategories } from '@punyts/statenet/edge';
@@ -14,9 +15,11 @@ export interface CliOptions {
     modelCache: string | undefined;
     /** Where bytes unread for 90 days move (the cold tier); absent, they stay in Postgres */
     coldBytes: string | undefined;
-    /** The S3 bucket of byte contents, `<bucket>` or `<bucket>/<prefix>`; with its region */
-    bytesBucket: string | undefined;
-    bytesRegion: string | undefined;
+    /** The record's S3 bucket (people's state and byte contents), `<bucket>` or `<bucket>/<prefix>`; with its region */
+    recordBucket: string | undefined;
+    recordRegion: string | undefined;
+    /** The record's folder on this machine, without a bucket; default `<data dir>/record` */
+    recordDir: string;
     /** The Postgres database, `postgres://...`; required */
     databaseUrl: string | undefined;
     /** Applies the migrations before serving, for development */
@@ -115,7 +118,7 @@ function taskOf(command: 'org' | 'assets' | 'bytes', words: readonly string[], n
         if (rest.length !== wanted) throw new UsageError(`Usage: statenet-server ${command} ${usage}`);
     };
     if (command === 'bytes') {
-        if (verb !== 'move' || rest.length !== 0) throw new UsageError('Usage: statenet-server bytes move --bytes-bucket <bucket> [--drop]');
+        if (verb !== 'move' || rest.length !== 0) throw new UsageError('Usage: statenet-server bytes move [--drop]');
         return { kind: 'bytes-move', drop };
     }
     if (command === 'assets') {
@@ -153,7 +156,8 @@ Usage: statenet-server [command] [options]
 
 Commands:
   serve                  Run the server (the default)
-  migrate                Apply the database migrations, then exit
+  migrate                Apply the database migrations, then exit. State Postgres kept before the record is written
+                         to the record first, and the record is indexed after
   reindex                Queue every part, chat and embedded record field to be embedded again with the current model, embed
                          them, then exit (after changing --embedding)
   seed-embeddings        Embed the seeds' parts and records in a database the seeds are installed in, with the
@@ -173,8 +177,7 @@ Commands:
                          models) as assets of the org, released with one bundle per pack, then exit. Running it
                          again writes only what changed; --prune removes the models and sources of the same package
                          that its bundles name and the folder no longer has. Needs --product
-  bytes move --bytes-bucket <bucket> [--drop]
-                         Copy the contents of byte values kept in Postgres into the bucket, each checked against
+  bytes move [--drop]     Copy the contents of byte values kept in Postgres into the record, each checked against
                          its hash; --drop then removes them from Postgres. Run it again until it copies nothing
   relay-certificate      Make a key pair and a node certificate for a statenet-relay (--node-id), write them to
                          --out, and print the authority key the relay checks its parents with. Needs EDGE_SECRET_KEY
@@ -189,11 +192,13 @@ Options:
   --model-cache <dir>    Where the local model is kept (env EDGE_MODEL_CACHE)
   --cold-bytes <dir>     Where bytes no one read for 90 days are kept, out of Postgres (env EDGE_COLD_BYTES;
                          default none: every byte stays in Postgres)
-  --bytes-bucket <bucket>[/<prefix>]
-                         The S3 bucket that keeps the contents of byte values, out of Postgres; the machine's role
-                         reaches it (env EDGE_BYTES_BUCKET; default none: contents stay in Postgres)
-  --bytes-region <region>
-                         The bucket's region (env EDGE_BYTES_REGION; default the machine's AWS settings)
+  --record-bucket <bucket>[/<prefix>]
+                         The S3 bucket of the record: every namespace, file content, release body and key, a
+                         folder per workspace; the machine's role reaches it (env EDGE_RECORD_BUCKET)
+  --record-region <region>
+                         The bucket's region (env EDGE_RECORD_REGION; default the machine's AWS settings)
+  --record-dir <dir>     The record's folder on this machine, without a bucket (env EDGE_RECORD_DIR;
+                         default <data dir>/record)
   --product <dir>        The product to serve: a folder with its system seed (seed/) and that seed's vectors
                          (seed.embeddings.json), such as Magnetic's (env EDGE_PRODUCT; needed to serve)
   --data-dir <dir>       Where the server keeps its own files: the secret key it makes without
@@ -419,8 +424,9 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     let embedding = env['EDGE_EMBEDDING'] !== undefined ? parseEmbedding(env['EDGE_EMBEDDING']) : 'local';
     let modelCache = env['EDGE_MODEL_CACHE'];
     let coldBytes = env['EDGE_COLD_BYTES'] || undefined;
-    let bytesBucket = env['EDGE_BYTES_BUCKET']?.trim() || undefined;
-    let bytesRegion = env['EDGE_BYTES_REGION']?.trim() || undefined;
+    let recordBucket = env['EDGE_RECORD_BUCKET']?.trim() || undefined;
+    let recordRegion = env['EDGE_RECORD_REGION']?.trim() || undefined;
+    let recordDir = env['EDGE_RECORD_DIR']?.trim() || undefined;
     let dataDir = env['EDGE_DATA_DIR'] ?? './data';
     let product = env['EDGE_PRODUCT'];
     let host = env['EDGE_HOST'] ?? '127.0.0.1';
@@ -626,11 +632,14 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
             case '--drop':
                 drop = true;
                 break;
-            case '--bytes-bucket':
-                bytesBucket = value();
+            case '--record-bucket':
+                recordBucket = value();
                 break;
-            case '--bytes-region':
-                bytesRegion = value();
+            case '--record-region':
+                recordRegion = value();
+                break;
+            case '--record-dir':
+                recordDir = value();
                 break;
             case '--report':
                 report = parseCategories(value());
@@ -670,7 +679,6 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     const relay = { ...(region !== undefined && { region }), ...(group !== undefined && { group }), ...(meshUrl !== undefined && { endpoint: meshUrl }) };
     const statenet = meshPort === undefined ? undefined : { meshPort, ...(meshHost !== undefined && { meshHost }), ...(meshUrl !== undefined && { meshUrl }), ...(nodeId !== undefined && { nodeId }), ...(region !== undefined && { region }), ...(group !== undefined && { group }), ...(relays !== undefined && { relays }) };
     const task = (command === 'org' || command === 'assets' || command === 'bytes') && !help ? taskOf(command, words, name, org, prune, drop) : undefined;
-    if (task?.kind === 'bytes-move' && bytesBucket === undefined) throw new UsageError('bytes move needs --bytes-bucket <bucket>');
     if (task === undefined && !help && (name !== undefined || org !== undefined)) throw new UsageError('--name and --org are for org and assets');
-    return { command, task, databaseUrl, migrate, appRole, aggregateRole, embedding, modelCache, coldBytes, bytesBucket, bytesRegion, dataDir, product, host, network, port, runtimePort, devUsers: flagUsers ?? envUsers, starter, agentBrowser, runtimeDir, publicOrigin, runtimeOrigin, linkedIn, secretKey, mail, mockProvider, mockAgent, model, models, effort, agentWeb, dailyBudget, internalOrg, internalBudget, admins, stripe, monthlyBudget, statenet, nodeId, out, relay, report, help };
+    return { command, task, databaseUrl, migrate, appRole, aggregateRole, embedding, modelCache, coldBytes, recordBucket, recordRegion, recordDir: recordDir ?? join(dataDir, 'record'), dataDir, product, host, network, port, runtimePort, devUsers: flagUsers ?? envUsers, starter, agentBrowser, runtimeDir, publicOrigin, runtimeOrigin, linkedIn, secretKey, mail, mockProvider, mockAgent, model, models, effort, agentWeb, dailyBudget, internalOrg, internalBudget, admins, stripe, monthlyBudget, statenet, nodeId, out, relay, report, help };
 }

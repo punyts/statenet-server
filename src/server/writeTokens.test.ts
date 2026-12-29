@@ -1,3 +1,4 @@
+import { recordReader } from '@punyts/statenet-pg';
 import { createHash, randomBytes } from 'node:crypto';
 import { createDeviceKey, createTokenDevice, TokenRefusedError } from '@punyts/state-sync';
 import type { TokenDevice, TokenNodeMessage } from '@punyts/state-sync';
@@ -45,7 +46,7 @@ describe('write tokens at a Magnetic node', () => {
 
     beforeAll(async () => {
         test = await edgeTestDatabase();
-        magnetic = await startPgEdge({
+        magnetic = await startPgEdge({ writeBehind: false,
             systemSeed: TEST_SYSTEM_SEED,
             database: test.db,
             host: '127.0.0.1',
@@ -104,9 +105,9 @@ describe('write tokens at a Magnetic node', () => {
         return ((await answer.json()) as { access_token: string }).access_token;
     }
 
-    /** Who made a change the aggregate logged, by the change's id */
-    async function actorOf(address: string, id: string): Promise<string | null | undefined> {
-        return (await test.db.query<{ actor: string | null }>('SELECT actor FROM state_change WHERE address = $1 AND id = $2 AND seq = 0', [address, id])).rows[0]?.actor;
+    /** Who made a change the aggregate logged, by the change's id, from the namespace's log in the record */
+    async function actorOf(address: string, id: string): Promise<string | undefined> {
+        return (await recordReader(test.db, magnetic.record).load(address))?.log.find((change) => change.id === id)?.actor;
     }
 
     /** A device signed in as `subject` with these headers (a session cookie, or an agent's bearer token), over the token socket */

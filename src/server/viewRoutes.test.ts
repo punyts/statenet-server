@@ -110,7 +110,7 @@ describe("The editor's view routes", () => {
     const appAt = async (): Promise<number> => (await held()).source.revision;
 
     beforeAll(async () => {
-        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice'], starter: 'none', browser: noBrowser, secretKey: 'a-test-secret-key-of-length' });
+        magnetic = await startPgEdge({ writeBehind: false, systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice'], starter: 'none', browser: noBrowser, secretKey: 'a-test-secret-key-of-length' });
         alice = await signIn(magnetic.origin, 'alice');
         aliceId = (await magnetic.sessions.find(alice.split('=')[1]))?.userId as string;
         tools = magnetic.toolsOf(await magnetic.workspaces.get(aliceId));

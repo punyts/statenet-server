@@ -1,3 +1,4 @@
+import { memoryObjectStore } from '@punyts/state-sync/authority';
 import { RESERVED_OWNERS, SEED_OWNERS } from '@punyts/statenet';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
@@ -80,7 +81,7 @@ describe('owner numbers', () => {
         await test.db.query("UPDATE statenet_owner SET name = 'Patterns' WHERE id = $1", [LIBRARY_WORKSPACE_ID]);
 
         // Act
-        await pgEdgeBackend(test.db).assertReady();
+        await pgEdgeBackend(test.db, { record: memoryObjectStore() }).assertReady();
 
         // Assert
         const rows = (await test.db.query<{ id: string; name: string; number: string }>('SELECT id, name, number FROM statenet_owner WHERE id = ANY($1::uuid[]) ORDER BY number', [[LIBRARY_WORKSPACE_ID, UNIVERSAL_WORKSPACE_ID]])).rows;

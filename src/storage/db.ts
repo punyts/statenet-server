@@ -9,4 +9,4 @@ export const ALL_MIGRATIONS: readonly MigrationSet[] = [STATENET_PG_MIGRATIONS, 
  * The tables the aggregate's role reads besides people's state: which workspace an address is in, the grant keys it
  * gives the relays, and the migrations it checks at start
  */
-export const AGGREGATE_READS: readonly string[] = ['statenet_namespace', 'owner_key', 'schema_migration'];
+export const AGGREGATE_READS: readonly string[] = ['schema_migration'];
