@@ -1,12 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { resolve, sep } from 'node:path';
-import { flushAssetBytes, OrgError, SERVER_ACTOR, writeFileAsset } from '@punyts/statenet/edge';
-import type { FileAssetHeader, FileAssetType, RunningEdge } from '@punyts/statenet/edge';
+import { flushAssetBytes, OrgError, SERVER_ACTOR, writeFileAssets } from '@punyts/statenet/edge';
+import type { AssetFile, FileAssetHeader, FileAssetType, RunningEdge } from '@punyts/statenet/edge';
 import type { StateUiServices } from '@punyts/statenet/stateui';
 import type { HostTask } from './options.js';
 
-/** How many files are written between two flushes of the byte tier, so memory stays flat */
+/**
+ * How many files are written and released together: their writes and their releases are each one save of the parts
+ * (`writeFileAssets`, `ReleasePart.executeAll`), and the byte tier is flushed between batches, so memory stays flat
+ */
 export const ASSET_BATCH = 25;
 
 /** How many assets one removal writes: a write of assets takes at most 50 operations */
@@ -132,24 +135,29 @@ export async function loadAssets(services: StateUiServices, dir: string, manifes
         for (let start = 0; start < entries.length; start += ASSET_BATCH) {
             const batch = entries.slice(start, start + ASSET_BATCH);
             try {
+                const files: AssetFile[] = [];
                 for (const entry of batch) {
                     const path = resolve(root, entry.file);
                     if (path !== root && !path.startsWith(root + sep)) throw new Error(`${entry.name}: its file is outside the folder`);
                     const bytes = new Uint8Array(await readFile(path));
                     const header: FileAssetHeader = { ...Object.fromEntries(FIELDS[type].filter((field) => entry[field] !== undefined).map((field) => [field, entry[field]])) };
                     if (type !== 'texture' && header.source === undefined && manifest.pack.source !== undefined) header.source = manifest.pack.source;
-                    const answer = await writeFileAsset(services, entry.name, type, bytes, header);
+                    files.push({ name: entry.name, type, bytes, header });
+                }
+                const answers = await writeFileAssets(services, files);
+                for (const [index, entry] of batch.entries()) {
+                    const answer = answers[index] as (typeof answers)[number];
                     if (answer.kind === 'quota') throw new Error(`${entry.name}: the org's storage is full (statenet-server org bytes <slug> <GiB>)`);
                     if (answer.kind === 'too-large') throw new Error(`${entry.name}: a file is at most 100 MiB`);
                     if (answer.kind === 'unsupported-type') throw new Error(`${entry.name}: ${type === 'model' ? 'not a GLB 2 file' : 'not a PNG or JPEG file'}`);
                     if (answer.kind === 'invalid') throw new Error(`${entry.name}: ${answer.message}`);
                     if (answer.kind === 'written') written++;
                     else unchanged++;
-                    await releaseOf(services, 'assets', entry.name);
                     const pack = packs.get(entry.pack ?? manifest.pack.name) ?? { assets: [], sources: [] };
                     (type === 'source' ? pack.sources : pack.assets).push(entry.name);
                     packs.set(entry.pack ?? manifest.pack.name, pack);
                 }
+                await releaseAll(services, 'assets', batch.map((entry) => entry.name));
             } finally {
                 await flushAssetBytes(services);
             }
@@ -235,8 +243,18 @@ async function writeBundle(services: StateUiServices, name: string, bundle: { re
 
 /** Releases a part: a part unchanged since its last release keeps it */
 async function releaseOf(services: StateUiServices, kind: 'assets' | 'bundles', name: string): Promise<void> {
-    const released = await services.useCases.releasePart.execute({ kind, name, publish: true });
-    if (released.kind === 'released' || released.kind === 'planned') return;
+    await releaseAll(services, kind, [name]);
+}
+
+/** Releases parts together, in one write of those that changed since their last release */
+async function releaseAll(services: StateUiServices, kind: 'assets' | 'bundles', names: readonly string[]): Promise<void> {
+    const results = await services.useCases.releasePart.executeAll(names.map((name) => ({ kind, name })));
+    for (const [index, released] of results.entries()) {
+        if (released.kind !== 'released' && released.kind !== 'planned') throw new Error(`${names[index]} was not released: ${reasonOf(released)}`);
+    }
+}
+
+function reasonOf(released: Awaited<ReturnType<StateUiServices['useCases']['releasePart']['execute']>>): string {
     const reason =
         released.kind === 'invalid-part'
             ? released.errors.map((error) => error.message).join('; ')
@@ -245,5 +263,5 @@ async function releaseOf(services: StateUiServices, kind: 'assets' | 'bundles', 
               : released.kind === 'invalid'
                 ? released.reason
                 : released.kind;
-    throw new Error(`${name} was not released: ${reason}`);
+    return reason;
 }

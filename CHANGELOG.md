@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **An asset load writes and releases each batch together.** `assets load` writes a batch of 25 files through
+  `writeFileAssets` and releases them through `ReleasePart.executeAll`, two or three saves of the parts a batch
+  instead of two a file. Test: `src/server/assets.test.ts`.
 - **The record.** The servers and the aggregate share one record (`--record-bucket`, `--record-region`,
   `--record-dir`; `EDGE_RECORD_*`), and `--bytes-bucket` is gone. Breaking. The route tests write through
   (`writeBehind: false`). Tests: `src/server/statenet.test.ts`, the route tests.
