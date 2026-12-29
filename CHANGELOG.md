@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **The part index is rebuilt from the record's index.** A workspace's namespaces give `heads` from `namespace_head`,
+  so each server's first read of an owner's part index adds the parts it lacks. Fix: a part whose index entry was lost
+  (a load stopped between the part and its entry) was missing from listings and refused in bundles. Covered by the
+  route tests; `statenet.test.ts` adds a part made at one server while the index is ordered at the other.
 - **An asset load writes and releases each batch together.** `assets load` writes a batch of 25 files through
   `writeFileAssets` and releases them through `ReleasePart.executeAll`, two or three saves of the parts a batch
   instead of two a file. Test: `src/server/assets.test.ts`.

@@ -51,7 +51,20 @@ class PgAppFolderStore implements AppFolderStore {
  */
 export function pgWorkspaceStorage(db: Database, workspaceId: string, options: PgWorkspaceStorageOptions): ServicesStorage {
     const workspace = workspaceDb(db, workspaceId);
-    const namespaces = options.namespaces;
+    // the record's index lists what the workspace holds and the revision each is saved at, so the part index is
+    // rebuilt from it loading only the parts it lacks (a derive lost when a server stopped between a part and its entry)
+    const namespaces: ServicesStorage['namespaces'] & WorkspaceNamespaces = {
+        ...options.namespaces,
+        heads: async (prefix) =>
+            new Map(
+                (
+                    await db.transaction(
+                        async (tx) => (await tx.query<{ address: string; revision: string | number }>('SELECT address, revision FROM namespace_head WHERE workspace_id = $1 AND starts_with(address, $2)', [workspaceId, prefix])).rows,
+                        { workspaceIds: [workspaceId] }
+                    )
+                ).map((row) => [row.address, Number(row.revision)])
+            )
+    };
     return {
         namespaces,
         instances: (person) => new NamespaceUiInstanceRepository(namespaces, (appId) => userStateAddress(person, appId, options.owners), options.epochOf),

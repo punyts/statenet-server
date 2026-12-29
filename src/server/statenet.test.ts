@@ -243,6 +243,22 @@ describe('several Magnetic servers on one database', () => {
         again.ws.close();
     });
 
+    it("should list a part made at one server while the owner's part index is ordered at the other", async () => {
+        // Arrange: a part made at one, so one orders the index
+        const atOne = await one.workspaces.get(aliceId);
+        const first = await atOne.parts.create({ kind: 'themes', name: 'indexed-at-one', body: { tokens: {} } as never });
+        await atOne.parts.list('themes');
+
+        // Act: a new part made at two, which orders the new part and derives its entry there
+        const atTwo = await two.workspaces.get(aliceId);
+        const second = await atTwo.parts.create({ kind: 'themes', name: 'made-at-two', body: { tokens: {} } as never });
+        await vi.waitFor(async () => expect((await atOne.parts.list('themes')).map((part) => part.name)).toContain('made-at-two'), { timeout: 5_000 });
+
+        // Assert
+        expect([first.kind, second.kind]).toEqual(['created', 'created']);
+        expect((await atTwo.parts.list('themes')).map((part) => part.name)).toEqual(expect.arrayContaining(['indexed-at-one', 'made-at-two']));
+    });
+
     it('should move an instance to the server whose tools act on it, keeping its state', async () => {
         // Arrange
         const app = await newApp(one, 'notes');
