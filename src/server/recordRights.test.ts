@@ -59,18 +59,18 @@ describe('Record and field rights of people using your apps (docs/design/statene
         return answer.next === undefined ? { status: response.status, html: answer.message ?? '' } : page(answer.next, cookie);
     };
     let runs = 0;
-    const address = (): string => `${magnetic.owners.of(aliceId)}/data/menu`;
+    const address = (dataset = 'menu'): string => `${magnetic.owners.of(aliceId)}/data/${dataset}`;
 
     /** Bob's changes through his bound access, as his binding would send them: the result of each */
-    const bobChanges = async (changes: ReadonlyArray<{ path: string; op: 'set' | 'delete'; value?: unknown }>): Promise<Array<string | undefined>> => {
-        const access = await grants.boundAccess(bobId, aliceId, 'menu');
-        const authority = await magnetic.namespaceAt(address());
+    const bobChanges = async (changes: ReadonlyArray<{ path: string; op: 'set' | 'delete'; value?: unknown }>, dataset = 'menu'): Promise<Array<string | undefined>> => {
+        const access = await grants.boundAccess(bobId, aliceId, dataset);
+        const authority = await magnetic.namespaceAt(address(dataset));
         if (authority === undefined) throw new Error('the dataset is not hosted');
         const received: Array<{ type: string; id?: string; result?: string }> = [];
         const wire = testWire();
         const run = String(++runs);
         const session = authority.connect({ send: (data) => received.push(wire.read(data)), close: () => undefined }, access);
-        session.receive(wire.write({ type: 'hello', namespace: address().replaceAll('/', '.'), revision: 0, clientId: `bob-${Date.now()}`, protocol: 4 }));
+        session.receive(wire.write({ type: 'hello', namespace: address(dataset).replaceAll('/', '.'), revision: 0, clientId: `bob-${Date.now()}`, protocol: 4 }));
         changes.forEach((change, index) => session.receive(wire.write({ type: 'change', change: { id: `c${run}-${index}`, ...change, base: authority.revision() } })));
         session.close();
         return changes.map((_, index) => received.find((message) => message.type === 'ack' && message.id === `c${run}-${index}`)?.result);
@@ -156,5 +156,49 @@ describe('Record and field rights of people using your apps (docs/design/statene
         expect(patterns.filter((pattern) => pattern === '$.data.menu.data.records.coffee')).toHaveLength(1);
         expect(patterns).not.toContain('$.data.menu.data.records.scone');
         expect(readGrant(access.grants?.[0] as string)?.rights).toEqual(['read']);
+    }, 30_000);
+    it('should let Bob add notes stamped with his party and the time, and change only his own, while people may add to the dataset', async () => {
+        // Arrange
+        const tools = magnetic.toolsOf(await magnetic.workspaces.get(aliceId));
+        await tool(tools, 'ui_model_write', {
+            model: 'note',
+            operations: [
+                { op: 'set', field: 'text', type: 'string', required: true },
+                { op: 'set', field: 'author', type: 'string', stamp: 'actor' },
+                { op: 'set', field: 'sent', type: 'dateTime', stamp: 'now' }
+            ]
+        });
+        await tool(tools, 'ui_data_write', { dataset: 'notes', model: 'note', operations: [{ op: 'set', path: 'first', value: { text: 'Hi' } }] });
+        await page('/settings/data', alice, { w: aliceId, do: 'setting', dataset: 'notes', rights: 'add', days: '7' });
+        const party = await grants.memberParty(aliceId, bobId);
+
+        // Act
+        const adding = await bobChanges(
+            [
+                { path: '$.data.records.hello', op: 'set', value: { text: 'Hello', author: 'someone else' } },
+                { path: '$.data.records.hello', op: 'set', value: { text: 'Hello' } },
+                { path: '$.data.records.first.text', op: 'set', value: 'Changed' }
+            ],
+            'notes'
+        );
+        await vi.waitFor(async () => {
+            const patterns = ((await grants.boundAccess(bobId, aliceId, 'notes')).grants ?? []).map((token) => readGrant(token)?.pattern);
+            expect(patterns).toContain('$.data.notes.data.records.hello');
+        });
+        const changing = await bobChanges(
+            [
+                { path: '$.data.records.hello.text', op: 'set', value: 'Hello again' },
+                { path: '$.data.records.hello.author', op: 'set', value: 'someone else' }
+            ],
+            'notes'
+        );
+
+        // Assert
+        expect(adding).toEqual(['rejected', 'adjusted', 'rejected']);
+        expect(changing).toEqual(['applied', 'rejected']);
+        const hello = (await magnetic.namespaceAt(address('notes')))?.get('$.data.records.hello') as Record<string, unknown>;
+        expect(hello).toMatchObject({ text: 'Hello again', author: party });
+        expect(typeof hello['sent']).toBe('string');
+        expect(party).toMatch(/^[0-9a-f-]{36}$/);
     }, 30_000);
 });

@@ -182,6 +182,27 @@ describe('Magnetic sharing', () => {
         expect((await get(`/apps/${appId}`, carol)).status).toBe(404);
     });
 
+    it('should tell the app who uses it: the owner and a guest of a use link, each with their own party in the workspace', async () => {
+        // Arrange
+        const appId = await createApp('chat');
+        const link = await share(appId, 'use');
+        await get(`/s/${link.token}`, bob);
+        const meOf = (html: string): Record<string, string> => JSON.parse((/data-me="([^"]+)"/.exec(html)?.[1] ?? '{}').replaceAll('&quot;', '"').replaceAll('&amp;', '&')) as Record<string, string>;
+
+        // Act
+        const owner = meOf(await (await get(`/apps/${appId}`, alice)).text());
+        const guest = meOf(await (await get(`/apps/${appId}`, bob)).text());
+        const again = meOf(await (await get(`/apps/${appId}`, bob)).text());
+
+        // Assert
+        const workspace = magnetic.owners.of(aliceId);
+        expect(owner).toMatchObject({ owner: workspace, workspace, role: 'owner' });
+        expect(guest).toMatchObject({ owner: magnetic.owners.of(bobId), workspace, role: 'guest' });
+        expect(guest['party']).toMatch(/^[0-9a-f-]{36}$/);
+        expect(guest['party']).not.toBe(owner['party']);
+        expect(again['party']).toBe(guest['party']);
+    });
+
     it('should keep an accepted share among the apps, drop a rejected one with its link, and make it wait again when the link is opened anew', async () => {
         // Arrange
         const kept = await createApp('kept');

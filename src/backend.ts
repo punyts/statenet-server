@@ -37,7 +37,8 @@ import {
     Sessions,
     ShareAnswers,
     SignInRules,
-    Stamps
+    Stamps,
+    Parties
 } from '@punyts/statenet/edge';
 import { Chats, databaseExclusive, HookInbox, OwnerKeys, pgRetentionRows, pgWorkspaceRows } from '@punyts/statenet-pg/edge';
 import { PgEdgeRecordStorage } from '@punyts/statenet-pg';
@@ -187,6 +188,7 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions): PgEd
                 hookInbox: new HookInbox(db),
                 keys: new OwnerKeys(db, context.box, objectStore),
                 stamps: new Stamps(records),
+                parties: new Parties(records),
                 grants: new Grants(records, numbers),
                 shareAnswers: new ShareAnswers(records, permissions),
                 connections: new Connections(records, context.box, context.connectionGuard),

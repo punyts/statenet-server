@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **Parties, stamps, the add setting and `$.runtime.me` over Postgres.** `pgEdgeBackend` gives the edge `Parties`.
+  Tests: `src/server/recordRights.test.ts` ("should let Bob add notes stamped with his party and the time"),
+  `src/server/sharing.test.ts` ("should tell the app who uses it").
 - **Durable logic jobs over Postgres.** `pgEdgeBackend` gives the edge `PgJobStore` as `logicJobs`, so `after`, `at` and `every` timers of apps' server logic survive a restart and run on one server each.
 - **Apps ask Claude and print PDFs.** `statenet-server serve` gives the edge `ClaudeAskModel` as its model (a mock answering `{}` with `--mock-agent`), and the agent's Chromium prints: `chromiumPrinter` opens the app's screen in the workspace's signed-in context with print styles, takes each page of a document or slide of a deck as a picture at twice the CSS pixels and joins them into a PDF (`imagePdf`), as the app runs in a frame of its own origin that Chromium's own PDF cuts at one page. Test: `src/print/imagePdf.test.ts`.
 - **Hooks are kept in Postgres.** `pgEdgeBackend` gives the edge statenet-pg's `HookInbox` as `hookInbox`, so `/hooks/<id>` keeps each request before it answers. Tests: `src/connections/hooks.test.ts` (a signed request delivered as a mapped record, refusals, headers with a named secret, cursor pages, a person's own connection, a template taken by the agent).
