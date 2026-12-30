@@ -13,7 +13,7 @@ import type { RunningPgEdge } from '../backend.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const silent = { info: () => undefined };
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -54,7 +54,7 @@ describe('write tokens at a Magnetic node', () => {
             report: silent,
             devUsers: ['alice', 'bob'],
             starter: 'none',
-            browser: noBrowser,
+            browser: noClient,
             secretKey: 'write-token-test-secret-key-0123456789',
             statenet: { meshPort: 0, heartbeatMs: 150, leaseMs: 1_500 }
         });

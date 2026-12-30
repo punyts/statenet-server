@@ -14,7 +14,7 @@ import { accountOf, identitiesOf, setMember, startTestEdge } from '../testing/ed
 import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -112,7 +112,7 @@ describe('Enterprise controls', () => {
             report: { info: () => undefined },
             devUsers: ['alice', 'bob'],
             starter: 'none',
-            browser: noBrowser,
+            browser: noClient,
             allowHttpProviders: true,
             providers: [{ name: 'mock', label: 'Sign in with Mock', issuer: publicProvider.issuer, clientId: publicProvider.clientId, clientSecret: publicProvider.clientSecret }],
             secretKey: 'a test secret key of some length',

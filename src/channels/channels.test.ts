@@ -10,7 +10,7 @@ import { TEST_SYSTEM_SEED } from '../testing/product.js';
 import { communicationAdapters } from './index.js';
 
 const silent = { info: () => undefined };
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -53,7 +53,7 @@ describe('Channels over HTTP', () => {
             report: silent,
             devUsers: ['alice'],
             starter: 'none',
-            browser: noBrowser,
+            browser: noClient,
             secretKey: 'a-test-secret-key-of-length',
             connectionGuard: { allowHttp: true, allowPrivate: true },
             communication: communicationAdapters()

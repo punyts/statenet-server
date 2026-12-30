@@ -11,7 +11,7 @@ import { partHash } from '@punyts/stateui-app/core';
 import type { JsonObject as LibraryJsonObject } from '@punyts/stateui-app/core';
 
 const silent = { info: () => undefined };
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -86,7 +86,7 @@ describe("Buying agent use for one's own apps", () => {
             report: silent,
             devUsers: ['alice'],
             starter: 'none',
-            browser: noBrowser,
+            browser: noClient,
             agent: { budgets: { dailyPerUser: 1, monthly: 100 } },
             payments: { stripe: { secretKey: 'sk_test_unit', webhookSecret: WEBHOOK_SECRET, fetch: fakeStripe } }
         });
@@ -211,7 +211,7 @@ describe('Buying and leasing a pack', () => {
             report: silent,
             devUsers: ['alice'],
             starter: 'none',
-            browser: noBrowser,
+            browser: noClient,
             payments: { stripe: { secretKey: 'sk_test_unit', webhookSecret: WEBHOOK_SECRET, fetch: fakeStripe } }
         });
         const signedIn = await fetch(`${magnetic.origin}/signin/dev`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'user=alice', redirect: 'manual' });

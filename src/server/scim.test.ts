@@ -11,7 +11,7 @@ import { setMember, startTestEdge } from '../testing/edge.js';
 import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -149,7 +149,7 @@ describe('SCIM provisioning per org', () => {
             report: { info: () => undefined },
             devUsers: ['alice', 'bob'],
             starter: 'none',
-            browser: noBrowser,
+            browser: noClient,
             allowHttpProviders: true,
             providers: [{ name: 'mock', label: 'Sign in with Mock', issuer: provider.issuer, clientId: provider.clientId, clientSecret: provider.clientSecret }],
             secretKey: 'a test secret key of some length',

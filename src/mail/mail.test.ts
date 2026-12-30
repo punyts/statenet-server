@@ -10,7 +10,7 @@ import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const silent = { info: () => undefined };
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -76,7 +76,7 @@ describe('Invites emailed by the server', () => {
 
     beforeAll(async () => {
         test = await edgeTestDatabase();
-        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice'], starter: 'none', browser: noBrowser, mailer: switchable });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice'], starter: 'none', browser: noClient, mailer: switchable });
         const signedIn = await fetch(`${magnetic.origin}/signin/dev`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'user=alice', redirect: 'manual' });
         alice = (signedIn.headers.get('set-cookie') ?? '').split(';')[0] as string;
         aliceId = (await magnetic.sessions.find(alice.split('=')[1] as string))?.userId as string;
@@ -155,7 +155,7 @@ describe("The server's own orgs", () => {
         const mailer = memoryMailer();
         const serverOrgs = [{ slug: 'acme', pages: true as const, monthlyBudget: 50 }];
         const record = memoryObjectStore();
-        const start = (): Promise<TestEdge> => startTestEdge({ record, systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, starter: 'none', browser: noBrowser, mailer, admins: ['owner@example.com'], serverOrgs });
+        const start = (): Promise<TestEdge> => startTestEdge({ record, systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, starter: 'none', browser: noClient, mailer, admins: ['owner@example.com'], serverOrgs });
 
         // Act: two starts, as after a deploy
         const first = await start();

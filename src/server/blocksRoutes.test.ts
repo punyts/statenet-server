@@ -6,7 +6,7 @@ import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -51,7 +51,7 @@ describe("The editor's blocks routes", () => {
 
     beforeAll(async () => {
         database = await edgeTestDatabase();
-        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice'], starter: 'showcase', browser: noBrowser, secretKey: 'a-test-secret-key-of-length' });
+        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice'], starter: 'showcase', browser: noClient, secretKey: 'a-test-secret-key-of-length' });
         const signedIn = await fetch(`${magnetic.origin}/signin/dev`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ user: 'alice' }).toString(), redirect: 'manual' });
         alice = (signedIn.headers.get('set-cookie') ?? '').split(';')[0] as string;
         const aliceId = (await magnetic.sessions.find(alice.split('=')[1]))?.userId as string;

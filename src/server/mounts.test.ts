@@ -7,7 +7,7 @@ import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 /** No headless browser: these tests never preview */
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -68,7 +68,7 @@ describe('Mounts over HTTP', () => {
 
     beforeAll(async () => {
         database = await edgeTestDatabase();
-        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, secretKey: 'a test secret key of some length' });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'none', browser: noClient, secretKey: 'a test secret key of some length' });
         [alice, bob] = [await signIn('alice'), await signIn('bob')];
         bobId = (await magnetic.sessions.find(bob.split('=')[1] as string))?.userId as string;
         await editAccount(magnetic, bobId, { email: 'bob@acme.test', emailVerified: true });

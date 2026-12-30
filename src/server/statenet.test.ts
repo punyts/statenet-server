@@ -39,7 +39,7 @@ const startAggregate = (db: Database, record: ObjectStore): Promise<StatenetAggr
         rereadMs: 150,
         report: silent.info
     });
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -138,7 +138,7 @@ describe('several Magnetic servers on one database', () => {
             report: silent,
             devUsers: ['alice'],
             starter: 'none',
-            browser: noBrowser,
+            browser: noClient,
             secretKey: SECRET,
             record,
             statenet: { meshPort: 0, heartbeatMs: 150, leaseMs: 1_500, group: 'magnetic', relays: [relay.meshUrl] }
@@ -416,7 +416,7 @@ describe('Magnetic servers in two groups', () => {
             report: silent,
             devUsers: ['alice'],
             starter: 'none',
-            browser: noBrowser,
+            browser: noClient,
             secretKey: SECRET,
             record,
             statenet: { meshPort: 0, heartbeatMs: 150, leaseMs: 1_500, group, relays: [relay.meshUrl] }

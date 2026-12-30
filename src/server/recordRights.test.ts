@@ -9,7 +9,7 @@ import { editAccount, startTestEdge } from '../testing/edge.js';
 import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -78,7 +78,7 @@ describe('Record and field rights of people using your apps (docs/design/statene
 
     beforeAll(async () => {
         database = await edgeTestDatabase();
-        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, secretKey: 'a test secret key of some length' });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'none', browser: noClient, secretKey: 'a test secret key of some length' });
         grants = magnetic.stateGrants as StateGrants;
         alice = await signIn('alice');
         aliceId = await idOf(alice);

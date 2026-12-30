@@ -25,7 +25,7 @@ afterAll(async () => {
 const silent = { info: () => undefined };
 
 /** No headless browser: these tests never preview */
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -49,7 +49,7 @@ async function start(extra: Partial<PgEdgeOptions> = {}): Promise<RunningPgEdge>
         report: silent,
         devUsers: ['alice', 'bob'],
         starter: 'none',
-        browser: noBrowser,
+        browser: noClient,
         embedder: hashEmbedder(),
         embedEveryMs: 60_000,
         ...extra

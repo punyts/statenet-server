@@ -9,7 +9,7 @@ import { startTestEdge } from '../testing/edge.js';
 import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -82,7 +82,7 @@ describe('The change log of a dataset (docs/design/stateui-hard-ip-gaps.md, G8)'
         const report = (message: string, fields?: Record<string, unknown>): void => {
             reported.push(`${message} ${JSON.stringify(fields ?? {})}`);
         };
-        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: report }, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, secretKey: 'a test secret key of some length' });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: report }, devUsers: ['alice', 'bob'], starter: 'none', browser: noClient, secretKey: 'a test secret key of some length' });
         grants = magnetic.stateGrants as StateGrants;
         log = new PgDataChangeLog(database.db);
         alice = await signIn('alice');

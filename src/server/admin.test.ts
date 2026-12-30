@@ -8,7 +8,7 @@ import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 /** No headless browser: these tests never preview */
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -55,7 +55,7 @@ describe('The admin pages over HTTP', () => {
             report: { info: () => undefined },
             devUsers: ['alice', 'bob', 'carol'],
             starter: 'none',
-            browser: noBrowser,
+            browser: noClient,
             admins: ['Ops@Example.com'],
             agent: { budgets: LIMITS }
         });

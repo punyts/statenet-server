@@ -30,7 +30,7 @@ afterAll(async () => {
 
 const silent = { info: () => undefined };
 
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -129,7 +129,7 @@ describe('Agent turns', () => {
     let appId: string;
 
     beforeAll(async () => {
-        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, agent: { make: magneticAgent({ model }) } });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noClient, agent: { make: magneticAgent({ model }) } });
         alice = await signIn(magnetic, 'alice');
         aliceId = (await magnetic.sessions.find(alice.split('=')[1]))?.userId as string;
         const created = await fetch(`${magnetic.origin}/new`, { method: 'POST', headers: { Cookie: alice, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=Greeting+Card', redirect: 'manual' });
@@ -568,7 +568,7 @@ describe('Agent turns', () => {
             report: silent,
             devUsers: ['carol'],
             starter: 'none',
-            browser: noBrowser,
+            browser: noClient,
             agent: { make: magneticAgent({ model, limits: { toolCalls: 2, ms: 60_000, maxTokens: 1000 } }) }
         });
         try {
@@ -621,7 +621,7 @@ describe('Agent turns', () => {
     });
 
     it('should end a turn as soon as it spends the last of the budget', async () => {
-        const capped = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['dan'], starter: 'none', browser: noBrowser, agent: { make: magneticAgent({ model }), budgets: { monthly: 100 } } });
+        const capped = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['dan'], starter: 'none', browser: noClient, agent: { make: magneticAgent({ model }), budgets: { monthly: 100 } } });
         try {
             const dan = await signIn(capped, 'dan');
             // dan has $100.00: spending all but $0.01 of it leaves the second answer to cross it
@@ -669,7 +669,7 @@ describe('Agent turns with web access', () => {
         categories = getCategories();
         setCategories([...categories, 'statenet.edge.*']);
         addListener(listener, ['statenet.edge.*']);
-        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['erin'], starter: 'none', browser: noBrowser, agent: { make: magneticAgent({ model }), web: 'search' } });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['erin'], starter: 'none', browser: noClient, agent: { make: magneticAgent({ model }), web: 'search' } });
         erin = await signIn(magnetic, 'erin');
         erinId = (await magnetic.sessions.find(erin.split('=')[1]))?.userId as string;
         const created = await fetch(`${magnetic.origin}/new`, { method: 'POST', headers: { Cookie: erin, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=Web+Notes', redirect: 'manual' });
@@ -919,7 +919,7 @@ describe('Agent turns with web access', () => {
 
     it("should end a turn when the API's web calls reach the tool-call limit", async () => {
         // Arrange
-        const limited = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['fay'], starter: 'none', browser: noBrowser, agent: { make: magneticAgent({ model, limits: { toolCalls: 2, ms: 60_000, maxTokens: 1000 } }), web: 'fetch' } });
+        const limited = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['fay'], starter: 'none', browser: noClient, agent: { make: magneticAgent({ model, limits: { toolCalls: 2, ms: 60_000, maxTokens: 1000 } }), web: 'fetch' } });
         try {
             const fay = await signIn(limited, 'fay');
             const made = await fetch(`${limited.origin}/new`, { method: 'POST', headers: { Cookie: fay, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'name=reader', redirect: 'manual' });

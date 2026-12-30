@@ -12,7 +12,7 @@ import type { RunningPgEdge } from '../backend.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 /** No headless browser: these tests never preview */
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -84,7 +84,7 @@ describe('Magnetic on the local network', () => {
             report: { info: () => undefined },
             devUsers: ['alice'],
             starter: 'none',
-            browser: noBrowser,
+            browser: noClient,
             secretKey: 'network-test-secret-key-of-enough-length'
         });
     }, 60_000);

@@ -11,7 +11,7 @@ import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 /** No headless browser: these tests never preview */
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -41,7 +41,7 @@ describe('An agent signed in as a person', () => {
 
     beforeAll(async () => {
         test = await edgeTestDatabase();
-        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob', 'carol', 'dave', 'erin'], starter: 'none', browser: noBrowser, secretKey: 'agent-test-secret-key-of-enough-length' });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob', 'carol', 'dave', 'erin'], starter: 'none', browser: noClient, secretKey: 'agent-test-secret-key-of-enough-length' });
     }, 60_000);
 
     afterAll(async () => {

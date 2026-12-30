@@ -18,7 +18,7 @@ const stripe = CONNECTION_TEMPLATES.find((template) => template.name === 'stripe
 if (stripe === undefined) throw new Error('no stripe template');
 
 const silent = { info: () => undefined };
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -113,7 +113,7 @@ describe('Payments through the Stripe template', () => {
                 report: silent,
                 devUsers: ['alice'],
                 starter: 'none',
-                browser: noBrowser,
+                browser: noClient,
                 secretKey: SECRET_KEY,
                 connectionGuard: LOCAL
             });

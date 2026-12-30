@@ -27,7 +27,7 @@ afterAll(async () => {
 const silent = { info: () => undefined };
 
 /** No headless browser: these tests never preview */
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -43,7 +43,7 @@ const noBrowser: PreviewBrowser = {
 };
 
 async function start(extra: Partial<PgEdgeOptions> = {}): Promise<TestEdge> {
-    return startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser, ...extra });
+    return startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noClient, ...extra });
 }
 
 /** Signs a development user in and returns the `Cookie` header that carries the session */

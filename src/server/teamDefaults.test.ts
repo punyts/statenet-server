@@ -24,7 +24,7 @@ afterAll(async () => {
 const silent = { info: () => undefined };
 
 /** No headless browser: these tests never preview */
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -128,7 +128,7 @@ describe('Team defaults over HTTP', () => {
     }
 
     beforeAll(async () => {
-        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob'], starter: 'none', browser: noClient });
         alice = await signIn(magnetic.origin, 'alice');
         bob = await signIn(magnetic.origin, 'bob');
         bobId = (await magnetic.sessions.find(bob.split('=')[1] as string))?.userId as string;

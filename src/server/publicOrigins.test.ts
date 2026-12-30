@@ -8,7 +8,7 @@ import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -58,7 +58,7 @@ describe('A server behind a proxy, at two public origins', () => {
             port: 0,
             report: { info: () => undefined },
             starter: 'none',
-            browser: noBrowser,
+            browser: noClient,
             publicOrigin: 'https://magnetic.example',
             runtimeOrigin: 'https://run.magnetic.example'
         });
@@ -135,7 +135,7 @@ describe('Starting with a runtime origin', () => {
     async function startWith(origins: { publicOrigin?: string; runtimeOrigin: string }): Promise<RunningPgEdge> {
         const database = await edgeTestDatabase();
         databases.push(database);
-        return startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, starter: 'none', browser: noBrowser, ...origins });
+        return startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, starter: 'none', browser: noClient, ...origins });
     }
 
     it('should refuse one without a public origin', async () => {

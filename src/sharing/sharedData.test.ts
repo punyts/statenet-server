@@ -8,7 +8,7 @@ import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
 const silent = { info: () => undefined };
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -51,7 +51,7 @@ describe("An app reading another owner's dataset through a share", () => {
 
     beforeAll(async () => {
         test = await edgeTestDatabase();
-        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob', 'carol'], starter: 'none', browser: noBrowser, secretKey: 'a-test-secret-key-of-length' });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob', 'carol'], starter: 'none', browser: noClient, secretKey: 'a-test-secret-key-of-length' });
         for (const name of ['alice', 'bob', 'carol']) {
             const signedIn = await fetch(`${magnetic.origin}/signin/dev`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `user=${name}`, redirect: 'manual' });
             const cookie = (signedIn.headers.get('set-cookie') ?? '').split(';')[0] as string;

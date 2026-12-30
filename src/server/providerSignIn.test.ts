@@ -21,7 +21,7 @@ afterAll(async () => {
 });
 
 
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -82,7 +82,7 @@ describe('Signing in with an OpenID Connect provider', () => {
             port: 0,
             report: { info: () => undefined },
             starter: 'none',
-            browser: noBrowser,
+            browser: noClient,
             allowHttpProviders: true,
             providers: [{ name: 'mock', label: 'Sign in with Mock', issuer: provider.issuer, clientId: provider.clientId, clientSecret: provider.clientSecret }]
         });
@@ -282,7 +282,7 @@ describe('Signing in with a provider that sends no nonce and takes no PKCE, as L
             port: 0,
             report: { info: () => undefined },
             starter: 'none',
-            browser: noBrowser,
+            browser: noClient,
             allowHttpProviders: true,
             providers: [{ name: 'mock', label: 'Sign in with Mock', issuer: provider.issuer, clientId: provider.clientId, clientSecret: provider.clientSecret, pkce: false, nonce: false }]
         });

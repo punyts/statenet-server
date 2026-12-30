@@ -11,7 +11,7 @@ import { accountOf, editAccount, setMember, startTestEdge } from '../testing/edg
 import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -84,7 +84,7 @@ describe('The org settings pages', () => {
 
     beforeAll(async () => {
         database = await edgeTestDatabase();
-        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'none', browser: noBrowser });
+        magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'none', browser: noClient });
         alice = await signIn('alice');
         bob = await signIn('bob');
         aliceId = (await magnetic.sessions.find(alice.split('=')[1]))?.userId as string;

@@ -27,7 +27,7 @@ const silent = {
         reported.push(JSON.stringify([message, fields ?? {}]));
     }
 };
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -110,7 +110,7 @@ describe("The editor's view routes", () => {
     const appAt = async (): Promise<number> => (await held()).source.revision;
 
     beforeAll(async () => {
-        magnetic = await startPgEdge({ writeBehind: false, systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice'], starter: 'none', browser: noBrowser, secretKey: 'a-test-secret-key-of-length' });
+        magnetic = await startPgEdge({ writeBehind: false, systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice'], starter: 'none', browser: noClient, secretKey: 'a-test-secret-key-of-length' });
         alice = await signIn(magnetic.origin, 'alice');
         aliceId = (await magnetic.sessions.find(alice.split('=')[1]))?.userId as string;
         tools = magnetic.toolsOf(await magnetic.workspaces.get(aliceId));
@@ -413,9 +413,9 @@ describe("The editor's view routes", () => {
         const before = await readLogic();
 
         // Act
-        const moved = await post('logic', { unit: 'rules.finish', revision: before.body['revision'], value: { when: { path: '$.data.notes.{id}.title' }, do: [{ command: 'set', target: '$.data.notes.{id}.done', value: false }], runs: 'browser' } });
+        const moved = await post('logic', { unit: 'rules.finish', revision: before.body['revision'], value: { when: { path: '$.data.notes.{id}.title' }, do: [{ command: 'set', target: '$.data.notes.{id}.done', value: false }], runs: 'client' } });
         const after = await readLogic();
-        const guard = await post('logic', { unit: 'rules.keep', revision: after.body['revision'], value: { when: { path: '$.data.notes.{id}' }, do: [{ command: 'reject', value: 'no' }], runs: 'browser' } });
+        const guard = await post('logic', { unit: 'rules.keep', revision: after.body['revision'], value: { when: { path: '$.data.notes.{id}' }, do: [{ command: 'reject', value: 'no' }], runs: 'client' } });
         const unsaid = await post('logic', { unit: 'rules.finish', remove: true });
         const worded = await post('logic', { unit: 'rules.finish', revision: String(after.body['revision']), remove: true });
         const removed = await post('logic', { unit: 'rules.finish', revision: after.body['revision'], remove: true });
@@ -424,7 +424,7 @@ describe("The editor's view routes", () => {
         expect(before.body['units']).toContainEqual(expect.objectContaining({ group: 'rules', name: 'finish', runs: 'server', own: true }));
         expect(before.body['handlers']).toContainEqual(expect.objectContaining({ screen: 'home', event: 'press' }));
         expect(moved.status, JSON.stringify(moved.body)).toBe(200);
-        expect(after.body['units']).toContainEqual(expect.objectContaining({ name: 'finish', runs: 'browser' }));
+        expect(after.body['units']).toContainEqual(expect.objectContaining({ name: 'finish', runs: 'client' }));
         expect(guard.status).toBe(400);
         expect(JSON.stringify(guard.body)).toContain('server');
         // A unit of the app is written at the revision the person saw: none, or one that is not a number, is refused

@@ -25,7 +25,7 @@ afterAll(async () => {
 
 const silent = { info: () => undefined };
 
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -146,7 +146,7 @@ describe('Magnetic sharing', () => {
 
     beforeAll(async () => {
         db = await freshDb();
-        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: db, host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob', 'carol'], starter: 'none', browser: noBrowser });
+        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: db, host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice', 'bob', 'carol'], starter: 'none', browser: noClient });
         alice = await signIn(magnetic.origin, 'alice');
         bob = await signIn(magnetic.origin, 'bob');
         carol = await signIn(magnetic.origin, 'carol');

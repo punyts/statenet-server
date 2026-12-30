@@ -10,7 +10,7 @@ import type { RunningPgEdge } from '../backend.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
 import { giveCredit } from '../testing/credit.js';
 
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -69,7 +69,7 @@ describe('Reporting of Magnetic', () => {
             devUsers: ['alice'],
             devProfiles: { alice: { name: 'Alice', email: 'alice.reporting@example.com' } },
             starter: 'none',
-            browser: noBrowser,
+            browser: noClient,
             secretKey: 'reporting-test-secret-key-of-length',
             agent: { make: magneticAgent({ model: new MockAgentModel(0) }) }
         });

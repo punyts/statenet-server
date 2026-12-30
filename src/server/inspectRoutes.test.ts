@@ -39,7 +39,7 @@ afterAll(async () => {
 
 const silent = { info: () => undefined };
 
-const noBrowser: PreviewBrowser = {
+const noClient: PreviewBrowser = {
     open: async () => ({ rendered: false }),
     screenshot: async () => {
         throw new Error('no browser in this test');
@@ -119,7 +119,7 @@ describe("The editor's inspector routes", () => {
     const aliceUser = (): string => aliceId;
 
     beforeAll(async () => {
-        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice'], starter: 'none', browser: noBrowser });
+        magnetic = await startPgEdge({ systemSeed: TEST_SYSTEM_SEED, database: await freshDb(), host: '127.0.0.1', port: 0, report: silent, devUsers: ['alice'], starter: 'none', browser: noClient });
         alice = await signIn(magnetic.origin, 'alice');
         aliceId = (await magnetic.sessions.find(alice.split('=')[1]))?.userId as string;
         tools = magnetic.toolsOf(await magnetic.workspaces.get(aliceId));
@@ -467,9 +467,9 @@ describe("The editor's inspector routes", () => {
         const saved = await send('views/logic', {
             revision: named.body['revision'],
             units: [
-                { unit: 'rules.addNotePressed', value: { when: { path: '#addNote.pressed', if: saveGuard(['#noteTitle']) }, runs: 'browser', do: [{ command: 'save-data', into: '$.data.notes', value: { title: '#noteTitle.value' }, as: 'addNoteSaved', await: 'applied' }] } },
-                { unit: 'rules.addNoteSaved', value: { when: { result: 'addNoteSaved', is: 'accepted' }, runs: 'browser', do: [{ command: 'set', target: '#noteTitle.value', value: '' }, { command: 'navigate', target: 'about' }] } },
-                { unit: 'rules.addNoteRequired', value: { when: { path: '#addNote.pressed' }, runs: 'browser', do: requiredMarks(['#noteTitle']) } }
+                { unit: 'rules.addNotePressed', value: { when: { path: '#addNote.pressed', if: saveGuard(['#noteTitle']) }, runs: 'client', do: [{ command: 'save-data', into: '$.data.notes', value: { title: '#noteTitle.value' }, as: 'addNoteSaved', await: 'applied' }] } },
+                { unit: 'rules.addNoteSaved', value: { when: { result: 'addNoteSaved', is: 'accepted' }, runs: 'client', do: [{ command: 'set', target: '#noteTitle.value', value: '' }, { command: 'navigate', target: 'about' }] } },
+                { unit: 'rules.addNoteRequired', value: { when: { path: '#addNote.pressed' }, runs: 'client', do: requiredMarks(['#noteTitle']) } }
             ]
         });
         const scope = (await get(`/scope?path=${encodeURIComponent(`${home}.button`)}`)).body;
