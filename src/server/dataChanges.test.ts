@@ -61,9 +61,10 @@ describe('The change log of a dataset (docs/design/stateui-hard-ip-gaps.md, G8)'
     let runs = 0;
     const address = (dataset: string): string => `${magnetic.owners.of(aliceId)}/data/${dataset}`;
 
-    /** Bob's changes through his bound access, as his binding would send them: the result of each */
-    const bobChanges = async (dataset: string, changes: ReadonlyArray<{ path: string; op: 'set' | 'delete'; value?: unknown }>): Promise<Array<string | undefined>> => {
-        const access = await grants.boundAccess(bobId, aliceId, dataset);
+    /** Bob's changes through his bound access (or his agent's), as his binding would send them: the result of each */
+    const bobChanges = async (dataset: string, changes: ReadonlyArray<{ path: string; op: 'set' | 'delete'; value?: unknown }>, agent?: string): Promise<Array<string | undefined>> => {
+        const bound = await grants.boundAccess(bobId, aliceId, dataset);
+        const access = agent === undefined ? bound : { ...bound, agent };
         const authority = await magnetic.namespaceAt(address(dataset));
         if (authority === undefined) throw new Error('the dataset is not hosted');
         const received: Array<{ type: string; id?: string; result?: string }> = [];
@@ -118,7 +119,7 @@ describe('The change log of a dataset (docs/design/stateui-hard-ip-gaps.md, G8)'
         const sensitive = await tools.find((candidate) => candidate.name === 'ui_data_write')?.run({ dataset: 'patients', operations: [{ op: 'set', path: 'ann.diagnosis', value: SECRET }] } as never);
         await tool(tools, 'ui_data_write', { dataset: 'patients', operations: [{ op: 'set', path: 'ann.name', value: 'Ann Owner' }] });
         const deleted = await bobChanges('patients', [{ path: '$.data.records.ben', op: 'delete' }]);
-        await vi.waitFor(async () => expect(await log.read(aliceId, { dataset: 'patients', limit: 10 })).toHaveLength(4));
+        await vi.waitFor(async () => expect(await log.read(aliceId, { dataset: 'patients', limit: 10 })).toHaveLength(5));
         const entries = await log.read(aliceId, { dataset: 'patients', limit: 10 });
 
         // Assert
@@ -129,7 +130,9 @@ describe('The change log of a dataset (docs/design/stateui-hard-ip-gaps.md, G8)'
             ['ben', undefined, 'deleted'],
             ['ann', 'name', 'changed'],
             ['ann', 'name', 'changed'],
-            ['ben', undefined, 'added']
+            ['ben', undefined, 'added'],
+            // the dataset was made with its log on
+            ['', undefined, 'started']
         ]);
         expect(entries.filter((entry) => entry.party === party).map((entry) => entry.kind)).toEqual(['deleted', 'changed', 'added']);
         expect(entries[0]?.actor).toBe(magnetic.owners.of(bobId));
@@ -149,7 +152,21 @@ describe('The change log of a dataset (docs/design/stateui-hard-ip-gaps.md, G8)'
         expect(await log.read(aliceId, { dataset: 'quiet', limit: 10 })).toEqual([]);
     }, 30_000);
 
-    it("should turn a dataset's log off and set the workspace's retention on the Data page", async () => {
+    it("should log an agent's change as the person's it acts for", async () => {
+        // Arrange
+        const party = await grants.memberParty(aliceId, bobId);
+
+        // Act
+        const results = await bobChanges('patients', [{ path: '$.data.records.ann.name', op: 'set', value: 'Ann Agent' }], 'agent-of-bob');
+        await vi.waitFor(async () => expect(await log.read(aliceId, { dataset: 'patients', key: 'ann', limit: 10 })).toHaveLength(3));
+        const [latest] = await log.read(aliceId, { dataset: 'patients', key: 'ann', limit: 1 });
+
+        // Assert
+        expect(results).toEqual(['applied']);
+        expect(latest).toMatchObject({ field: 'name', kind: 'changed', actor: magnetic.owners.of(bobId), party });
+    }, 30_000);
+
+    it("should turn a dataset's log off, saying so, and set the workspace's retention on the Data page", async () => {
         // Act
         const answer = await post({ w: aliceId, do: 'setting', dataset: 'patients', rights: 'write', days: '7', audit: 'false', retention: '30' });
         await bobChanges('patients', [{ path: '$.data.records.ann.name', op: 'set', value: 'Ann Ng' }]);
@@ -161,6 +178,7 @@ describe('The change log of a dataset (docs/design/stateui-hard-ip-gaps.md, G8)'
         expect(refused.message).toBeDefined();
         expect((await services.parts.findByName('data', 'patients'))?.body.audit).toBeUndefined();
         expect(await log.retention(aliceId)).toBe(30);
-        expect(await log.read(aliceId, { dataset: 'patients', key: 'ann', limit: 10 })).toHaveLength(2);
+        expect(await log.read(aliceId, { dataset: 'patients', key: 'ann', limit: 10 })).toHaveLength(3);
+        await vi.waitFor(async () => expect((await log.read(aliceId, { dataset: 'patients', key: '', limit: 10 })).map((entry) => entry.kind)).toEqual(['stopped', 'started']));
     }, 30_000);
 });
