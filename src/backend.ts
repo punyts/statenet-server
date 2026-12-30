@@ -95,6 +95,8 @@ export interface PgEdgeBackendOptions {
      * own; absent, every byte stays in Postgres
      */
     readonly coldBytesDir?: string;
+    /** False in a host task: the servers sweep the workspaces' bytes, and a sweep of a large org reads every namespace */
+    readonly byteSweeps?: false;
     /**
      * The record (docs/design/statenet-persistence.md): where every namespace of people's state and the contents of
      * byte values are kept, a folder per workspace. An S3 bucket (`bucketObjects`) hosted, a folder
@@ -228,7 +230,7 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions): PgEd
             },
             partChanges: (source, listener, onResync) => listenToPartChanges(db, source, listener, { onResync })
         },
-        workspaceStorage: (workspaceId, storage) => pgWorkspaceStorage(db, workspaceId, { ...storage, record, objectStore, ...(coldBytes !== undefined && { coldBytes }) }),
+        workspaceStorage: (workspaceId, storage) => pgWorkspaceStorage(db, workspaceId, { ...storage, record, objectStore, ...(coldBytes !== undefined && { coldBytes }), ...(options.byteSweeps === false && { sweeps: false }) }),
         ...(embedder !== undefined && {
             search: (access, owners): EdgeSearch => {
                 const index = new EmbeddingIndex(db, embedder, embeddingSources(record), { ...(options.report !== undefined && { report: options.report }) });
@@ -295,7 +297,7 @@ export function withMagneticMarket(market: EdgeMarketOptions | undefined): EdgeM
 
 /** Starts the browser edge over a Postgres database (`pgEdgeBackend`), with Magnetic's agent and market */
 export async function startPgEdge(options: PgEdgeOptions): Promise<RunningPgEdge> {
-    const { database, embedder, embedEveryMs, coldBytesDir, knowledge, ...edge } = options;
+    const { database, embedder, embedEveryMs, coldBytesDir, byteSweeps, knowledge, ...edge } = options;
     const record = options.record ?? memoryObjectStore();
     // The agent's own Chromium only when it has one and no test gives it a browser
     const agentBrowsers = options.agentBrowser === true && options.browser === undefined ? chromiumAgentBrowsers() : undefined;
@@ -304,6 +306,7 @@ export async function startPgEdge(options: PgEdgeOptions): Promise<RunningPgEdge
         ...(embedEveryMs !== undefined && { embedEveryMs }),
         ...(agentBrowsers !== undefined && { agentBrowsers }),
         ...(coldBytesDir !== undefined && { coldBytesDir }),
+        ...(byteSweeps === false && { byteSweeps }),
         record,
         ...(options.writeBehind !== undefined && { writeBehind: options.writeBehind }),
         ...(knowledge !== undefined && { knowledge }),

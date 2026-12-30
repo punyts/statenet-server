@@ -319,6 +319,8 @@ async function main(): Promise<void> {
             devUsers: [],
             starter: 'none',
             installSeeds: false,
+            // the servers sweep the bytes: a sweep here read every namespace of the org it loads into
+            byteSweeps: false,
             agentBrowser: false,
             secretKey: await secretKey(),
             agent: { make: magneticAgent({ model: new MockAgentModel() }), budgets: { monthly: 0 } }

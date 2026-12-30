@@ -25,6 +25,8 @@ export interface PgWorkspaceStorageOptions {
     readonly epochOf?: (address: string) => number | undefined;
     /** The cold tier under the warm byte store (docs/design/statenet-media.md, R5); absent, every byte stays warm */
     readonly coldBytes?: ByteStore;
+    /** False where the servers sweep the bytes and this process does not (a host task) */
+    readonly sweeps?: false;
     /** The record's object store: the contents of byte values, released bodies, dataset settings */
     readonly objectStore: ObjectStore;
     /** Where the workspace's namespaces are read whole, for the byte collection: the record */
@@ -76,6 +78,7 @@ export function pgWorkspaceStorage(db: Database, workspaceId: string, options: P
         // bodies (a library's earlier release keeps the bytes it named while readers link to it)
         bytes: {
             store: ((warm) => (options.coldBytes === undefined ? warm : new TieredByteStore(warm, options.coldBytes)))(new PgByteStore(db, workspaceId, Date.now, options.objectStore)),
+            ...(options.sweeps === false && { sweeps: false as const }),
             states: async () => {
                 const { addresses, released } = await db.transaction(
                     async (tx) => ({
