@@ -124,7 +124,7 @@ describe('Connections and the http effect', () => {
     });
 
     it('should tell the agent each connection, endpoint and param, and never a key', async () => {
-        expect(await connectionFacts(connections, WORKSPACE)).toBeUndefined();
+        expect(await connectionFacts(connections, WORKSPACE)).toContain('connection_templates');
         const weather = await connections.create(WORKSPACE, USER, { name: 'weather', baseUrl: 'https://api.weather.example/v1', auth: { kind: 'key', in: 'header', name: 'X-Api-Key' } });
         await connections.setSecret(weather.id, 'key', 'never-tell');
         await connections.setEndpoint(weather.id, { name: 'forecast', method: 'GET', path: '/forecast/{city}', query: { units: '{units}' }, records: 'days' });

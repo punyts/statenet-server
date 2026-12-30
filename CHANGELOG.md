@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Hooks are kept in Postgres.** `pgEdgeBackend` gives the edge statenet-pg's `HookInbox` as `hookInbox`, so `/hooks/<id>` keeps each request before it answers. Tests: `src/connections/hooks.test.ts` (a signed request delivered as a mapped record, refusals, headers with a named secret, cursor pages, a person's own connection, a template taken by the agent).
 - **The part index is rebuilt from the record's index.** A workspace's namespaces give `heads` from `namespace_head`,
   so each server's first read of an owner's part index adds the parts it lacks. Fix: a part whose index entry was lost
   (a load stopped between the part and its entry) was missing from listings and refused in bundles. Covered by the

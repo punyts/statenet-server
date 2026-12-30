@@ -39,7 +39,7 @@ import {
     SignInRules,
     Stamps
 } from '@punyts/statenet/edge';
-import { Chats, databaseExclusive, OwnerKeys, pgRetentionRows, pgWorkspaceRows } from '@punyts/statenet-pg/edge';
+import { Chats, databaseExclusive, HookInbox, OwnerKeys, pgRetentionRows, pgWorkspaceRows } from '@punyts/statenet-pg/edge';
 import { PgEdgeRecordStorage } from '@punyts/statenet-pg';
 import { STATEUI_WORKSPACE_EXPORTS, STATEUI_WORKSPACE_TABLES } from '@punyts/stateui-pg';
 import { CatalogEmbeddings, embeddingSources, EmbeddingIndex, KnowledgeIndex, knowledgeTool, listenToPartChanges, RecordSimilarity, Search, SIMILAR_PROCEDURE, similarProcedure, similarTool, workspaceSaves } from '@punyts/stateui-pg';
@@ -180,6 +180,7 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions): PgEd
                 packLicences: new PackLicences(records),
                 budgets: new Budgets(records, context.budgets),
                 chats: new Chats(db, { embed }),
+                hookInbox: new HookInbox(db),
                 keys: new OwnerKeys(db, context.box, objectStore),
                 stamps: new Stamps(records),
                 grants: new Grants(records, numbers),
