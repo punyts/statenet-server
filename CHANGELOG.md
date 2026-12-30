@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Hook tests: a request sent again and a flood of unsigned requests.** A request sent twice is answered `again` and delivered once; a signed request is taken after more unsigned ones than the hook's minute allows. Test: `src/connections/hooks.test.ts`.
 - **Notices and Web Push.** `pgEdgeBackend` gives the edge `PgNoticeStore` as `notices`. `EDGE_VAPID_PUBLIC_KEY`,
   `EDGE_VAPID_PRIVATE_KEY` and `EDGE_VAPID_SUBJECT` (all three or none, checked as a P-256 pair) turn on Web Push;
   `statenet-server vapid-keys` prints a new pair. Tests: `src/server/notices.test.ts` (list, open, mark read,

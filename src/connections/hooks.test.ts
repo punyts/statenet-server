@@ -4,7 +4,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PreviewBrowser, UiToolDefinition } from '@punyts/statenet/stateui';
-import { callPages, connectionTools, MAX_HOOK_BYTES } from '@punyts/statenet/edge';
+import { callPages, connectionTools, HOOK_EVENTS_PER_MINUTE, MAX_HOOK_BYTES } from '@punyts/statenet/edge';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
@@ -94,6 +94,7 @@ describe('Hooks, headers, pages, person scope and templates of connections', () 
 
         // Act
         const answer = await fetch(`${magnetic.origin}/hooks/${hook.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Signature': sign('hook-secret', body) }, body });
+        const again = await fetch(`${magnetic.origin}/hooks/${hook.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Signature': sign('hook-secret', body) }, body });
         let records: Record<string, unknown> = {};
         for (let tries = 0; tries < 50 && records['o41'] === undefined; tries++) {
             await new Promise((resolve) => setTimeout(resolve, 100));
@@ -105,10 +106,11 @@ describe('Hooks, headers, pages, person scope and templates of connections', () 
         expect(hook.id).toMatch(/^h[A-Za-z0-9_-]{30,}$/);
         expect(answer.status).toBe(200);
         expect(await answer.json()).toEqual({ received: true });
+        expect(await again.json()).toEqual({ received: true, again: true });
         expect(records['o41']).toMatchObject({ total: 12.5, who: 'Ana' });
     });
 
-    it('should refuse a wrong signature, an unknown hook, a GET and a body over the cap', async () => {
+    it('should refuse a wrong signature, an unknown hook, a GET and a body over the cap, and take a signed request after a flood of unsigned ones', async () => {
         // Arrange
         const shop = await magnetic.connections.create(aliceId, aliceId, { name: 'shop-two', baseUrl: apiUrl, auth: { kind: 'none' } });
         const hook = await magnetic.connections.setHook(shop.id, { name: 'orders', check: { kind: 'token', header: 'X-Token' }, deliver: { kind: 'dataset', dataset: 'orders' } });
@@ -120,12 +122,16 @@ describe('Hooks, headers, pages, person scope and templates of connections', () 
         const unknown = await post(`h${'x'.repeat(32)}`, { 'X-Token': 'token-value' }, '{}');
         const got = await fetch(`${magnetic.origin}/hooks/${hook.id}`);
         const big = await post(hook.id, { 'X-Token': 'token-value' }, JSON.stringify({ text: 'x'.repeat(MAX_HOOK_BYTES + 10) })).catch(() => ({ status: 413 }));
+        // More unsigned requests than the hook takes a minute: refused by the check, they spend none of it
+        for (let each = 0; each < HOOK_EVENTS_PER_MINUTE + 5; each++) await post(hook.id, { 'X-Token': 'not-it' }, '{}');
+        const signed = await post(hook.id, { 'X-Token': 'token-value' }, '{"after":"flood"}');
 
         // Assert
         expect(wrong.status).toBe(401);
         expect(unknown.status).toBe(404);
         expect(got.status).toBe(405);
         expect(big.status).toBe(413);
+        expect(signed.status).toBe(200);
     });
 
     it('should send a templated header with a named secret, read cursor pages and map the records', async () => {
