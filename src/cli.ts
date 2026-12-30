@@ -28,6 +28,7 @@ import type { OidcProvider } from '@punyts/statenet/edge';
 import { ClaudeAskModel, magneticAgent } from '@punyts/magnetic-agent';
 import { MockAgentModel } from '@punyts/magnetic-agent/testing';
 import { startMockOidcProvider } from '@punyts/statenet/edge/testing';
+import { communicationAdapters } from './channels/index.js';
 
 /** The embedder the options name; the local model only when its package is installed, as it never falls back to another */
 async function embedderOf(kind: 'local' | 'hash' | 'off', modelCache: string | undefined): Promise<Embedder | undefined> {
@@ -368,6 +369,8 @@ async function main(): Promise<void> {
         ...(serverOrgs.length > 0 && { serverOrgs }),
         // The model apps ask (`$.functions.host.ask`): Claude, or with the mock agent an empty answer and no API call
         model: options.mockAgent ? new MockEdgeModel(() => ({})) : new ClaudeAskModel(),
+        // Outside channels for apps: email (Gmail, JMAP), texts and calls (Twilio), transcripts (Deepgram), speech (ElevenLabs)
+        communication: communicationAdapters(),
         agent: { make: magneticAgent({ ...(options.mockAgent && { model: new MockAgentModel() }), modelName: options.model, ...(options.models !== undefined && { models: options.models }), effort: options.effort }), web: options.agentWeb, budgets: { dailyPerUser: options.dailyBudget, monthly: options.monthlyBudget } }
     });
     for (const provider of server.signIn.providers) process.stderr.write(`statenet-server: ${provider.name} redirect URI ${server.signIn.redirectUri(provider.name)}\n`);

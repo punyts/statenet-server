@@ -31,6 +31,10 @@ What it builds on:
   as a JPEG at twice the CSS pixels, one on each sheet of the PDF. The app runs in a frame of its own origin, which
   Chromium's own PDF cuts at one page, so the PDF holds pictures, not text. `serve` gives the edge `ClaudeAskModel`
   as its model for `$.functions.host.ask` (with `--mock-agent`, a mock answering `{}`).
+- `communicationAdapters()`: the edge's adapters for email, texts and calls (`src/channels/`): `gmail`, `jmap`,
+  `twilioSms`, `twilioVoice`, `deepgram`, `elevenLabs`, with `twilioVerifier` and `mailTokenVerifier` for their hooks.
+  Each provider posts to the connection's hook at the public origin; Twilio's hook secret is the account's auth token,
+  a mailbox push carries the hook's secret as `token`. Played sound is served at `/channels/audio/<token>`.
 - `startPgEdge(options)`: `startEdge` over `pgEdgeBackend`, with `database`, `embedder` and `agentBrowser` beside the
   edge's options (`systemSeed`, the product's system seed folder, among them); it answers the running edge with `database`, `index` and `similarity`.
 - `ALL_MIGRATIONS`: statenet-pg's, the edge's and stateui-pg's, in order. `AGGREGATE_READS`.
