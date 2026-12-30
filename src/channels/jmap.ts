@@ -42,6 +42,9 @@ const emailOf = (value: unknown): string => (Array.isArray(value) && typeof (val
  * Email/changes from its cursor, keeping what arrived in the Inbox; answers a push subscription's verification. Its
  * `watch` makes the push subscription to the channel hook
  */
+/** The rounds of Email/changes one push reads */
+const MAX_CHANGE_ROUNDS = 20;
+
 export const jmap: EdgeChannel = {
     name: 'jmap',
     channel: 'email',
@@ -87,49 +90,57 @@ export const jmap: EdgeChannel = {
         const at = await session(access);
         if (push['@type'] === 'PushVerification' && typeof push.pushSubscriptionId === 'string' && typeof push.verificationCode === 'string') {
             await api(access, at, [['PushSubscription/set', { update: { [push.pushSubscriptionId]: { verificationCode: push.verificationCode } } }, 'v']]);
-            return [];
+            return { events: [] };
         }
-        if (push['@type'] !== 'StateChange') return [];
+        if (push['@type'] !== 'StateChange') return { events: [] };
         const cursor = await access.cursor();
         if (cursor === undefined) {
             const now = await api(access, at, [['Email/get', { accountId: at.accountId, ids: [] }, 'g']]);
-            if (typeof now['g']?.['state'] === 'string') await access.keepCursor(now['g']['state']);
-            return [];
+            return { events: [], ...(typeof now['g']?.['state'] === 'string' && { cursor: now['g']['state'] }) };
         }
-        const changed = await api(access, at, [
-            ['Email/changes', { accountId: at.accountId, sinceState: cursor }, 'c'],
-            [
-                'Email/get',
-                {
-                    accountId: at.accountId,
-                    '#ids': { resultOf: 'c', name: 'Email/changes', path: '/created' },
-                    properties: ['from', 'to', 'subject', 'messageId', 'inReplyTo', 'receivedAt', 'mailboxIds', 'textBody', 'bodyValues'],
-                    fetchTextBodyValues: true
-                },
-                'g'
-            ],
-            ['Mailbox/query', { accountId: at.accountId, filter: { role: 'inbox' } }, 'm']
-        ]);
-        const inbox = first(changed['m']?.['ids']);
         const events: ChannelEvent[] = [];
-        for (const email of (changed['g']?.['list'] as Array<Record<string, unknown>> | undefined) ?? []) {
-            if (inbox === undefined || (email['mailboxIds'] as Record<string, boolean> | undefined)?.[inbox] !== true) continue;
-            const part = first((email['textBody'] as Array<{ partId?: string }> | undefined)?.map((each) => each.partId));
-            const text = part === undefined ? '' : ((email['bodyValues'] as Record<string, { value?: string }> | undefined)?.[part]?.value ?? '');
-            const inReplyTo = first(email['inReplyTo']);
-            events.push({
-                kind: 'message',
-                providerId: first(email['messageId']) ?? String(email['id']),
-                from: emailOf(email['from']),
-                to: emailOf(email['to']),
-                ...(typeof email['subject'] === 'string' && { subject: email['subject'] }),
-                body: text,
-                sentAt: typeof email['receivedAt'] === 'string' ? email['receivedAt'] : new Date().toISOString(),
-                ...(inReplyTo !== undefined && { inReplyTo })
-            });
+        let since = cursor;
+        // Every round of changes since the cursor, while the server says it has more
+        for (let round = 0; round < MAX_CHANGE_ROUNDS; round += 1) {
+            const changed = await api(access, at, [
+                ['Email/changes', { accountId: at.accountId, sinceState: since }, 'c'],
+                [
+                    'Email/get',
+                    {
+                        accountId: at.accountId,
+                        '#ids': { resultOf: 'c', name: 'Email/changes', path: '/created' },
+                        properties: ['id', 'from', 'to', 'subject', 'messageId', 'inReplyTo', 'receivedAt', 'mailboxIds', 'textBody', 'bodyValues'],
+                        fetchTextBodyValues: true
+                    },
+                    'g'
+                ],
+                ['Mailbox/query', { accountId: at.accountId, filter: { role: 'inbox' } }, 'm']
+            ]);
+            const inbox = first(changed['m']?.['ids']);
+            for (const email of (changed['g']?.['list'] as Array<Record<string, unknown>> | undefined) ?? []) {
+                if (inbox === undefined || (email['mailboxIds'] as Record<string, boolean> | undefined)?.[inbox] !== true) continue;
+                const part = first((email['textBody'] as Array<{ partId?: string }> | undefined)?.map((each) => each.partId));
+                const text = part === undefined ? '' : ((email['bodyValues'] as Record<string, { value?: string }> | undefined)?.[part]?.value ?? '');
+                const inReplyTo = first(email['inReplyTo']);
+                const messageId = first(email['messageId']);
+                events.push({
+                    kind: 'message',
+                    // The server's own email id keys the message; the sender-chosen Message-ID only threads answers
+                    providerId: String(email['id']),
+                    ...(messageId !== undefined && { messageId }),
+                    from: emailOf(email['from']),
+                    to: emailOf(email['to']),
+                    ...(typeof email['subject'] === 'string' && { subject: email['subject'] }),
+                    body: text,
+                    sentAt: typeof email['receivedAt'] === 'string' ? email['receivedAt'] : new Date().toISOString(),
+                    ...(inReplyTo !== undefined && { inReplyTo })
+                });
+            }
+            if (typeof changed['c']?.['newState'] !== 'string') break;
+            since = changed['c']['newState'];
+            if (changed['c']['hasMoreChanges'] !== true) break;
         }
-        if (typeof changed['c']?.['newState'] === 'string') await access.keepCursor(changed['c']['newState']);
-        return events;
+        return { events, ...(since !== cursor && { cursor: since }) };
     },
     async watch(access) {
         const url = access.hookUrl();

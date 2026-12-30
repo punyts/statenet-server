@@ -28,6 +28,9 @@ function plainText(part: GmailPart | undefined): string | undefined {
     return undefined;
 }
 
+/** The pages of history one push reads (100 changes each); a backlog past them is skipped rather than read forever */
+const MAX_HISTORY_PAGES = 50;
+
 const header = (message: GmailMessage, name: string): string | undefined => message.payload?.headers?.find((each) => each.name.toLowerCase() === name.toLowerCase())?.value;
 
 const authorized = async (access: ProviderAccess): Promise<Record<string, string>> => ({ Authorization: `Bearer ${await access.bearer()}` });
@@ -52,38 +55,48 @@ export const gmail: EdgeChannel = {
     },
     async receive(body, access) {
         const data = (body as { message?: { data?: unknown } } | null)?.message?.data;
-        if (typeof data !== 'string') return [];
+        if (typeof data !== 'string') return { events: [] };
         let pushed: { historyId?: unknown };
         try {
             pushed = JSON.parse(Buffer.from(data, 'base64').toString('utf8')) as { historyId?: unknown };
         } catch {
-            return [];
+            return { events: [] };
         }
         const latest = pushed.historyId === undefined ? undefined : String(pushed.historyId);
-        if (latest === undefined) return [];
+        if (latest === undefined) return { events: [] };
         const cursor = await access.cursor();
-        if (cursor === undefined) {
-            await access.keepCursor(latest);
-            return [];
-        }
+        if (cursor === undefined) return { events: [], cursor: latest };
         const headers = await authorized(access);
-        const answer = await access.call({ method: 'GET', url: `/users/me/history?startHistoryId=${encodeURIComponent(cursor)}&historyTypes=messageAdded&labelId=INBOX`, headers });
-        // A cursor Gmail no longer keeps starts again from now
-        if (answer.status === 404) {
-            await access.keepCursor(latest);
-            return [];
+        // Every page of the history since the cursor; the last page's historyId is where the next read starts
+        const ids: string[] = [];
+        let next = cursor;
+        let pageToken: string | undefined;
+        for (let page = 0; page < MAX_HISTORY_PAGES; page += 1) {
+            const answer = await access.call({
+                method: 'GET',
+                url: `/users/me/history?startHistoryId=${encodeURIComponent(cursor)}&historyTypes=messageAdded&labelId=INBOX${pageToken === undefined ? '' : `&pageToken=${encodeURIComponent(pageToken)}`}`,
+                headers
+            });
+            // A cursor Gmail no longer keeps starts again from now
+            if (answer.status === 404) return { events: [], cursor: latest };
+            const history = jsonOf(answer, 'Gmail') as { history?: ReadonlyArray<{ messagesAdded?: ReadonlyArray<{ message?: { id?: string } }> }>; historyId?: unknown; nextPageToken?: unknown };
+            ids.push(...(history.history ?? []).flatMap((entry) => (entry.messagesAdded ?? []).map((added) => added.message?.id)).filter((id): id is string => typeof id === 'string'));
+            if (history.historyId !== undefined) next = String(history.historyId);
+            pageToken = typeof history.nextPageToken === 'string' ? history.nextPageToken : undefined;
+            if (pageToken === undefined) break;
         }
-        const history = jsonOf(answer, 'Gmail') as { history?: ReadonlyArray<{ messagesAdded?: ReadonlyArray<{ message?: { id?: string } }> }>; historyId?: unknown };
-        const ids = [...new Set((history.history ?? []).flatMap((entry) => (entry.messagesAdded ?? []).map((added) => added.message?.id)).filter((id): id is string => typeof id === 'string'))];
         const events: ChannelEvent[] = [];
-        for (const id of ids) {
+        for (const id of new Set(ids)) {
             const message = jsonOf(await access.call({ method: 'GET', url: `/users/me/messages/${encodeURIComponent(id)}?format=full`, headers }), 'Gmail') as GmailMessage;
             if (message.labelIds?.includes('SENT') === true || message.labelIds?.includes('DRAFT') === true) continue;
             const inReplyTo = header(message, 'In-Reply-To');
             const subject = header(message, 'Subject');
+            const messageId = header(message, 'Message-ID')?.trim();
             events.push({
                 kind: 'message',
-                providerId: header(message, 'Message-ID') ?? message.id,
+                // Gmail's own id keys the message; the sender-chosen Message-ID only threads answers
+                providerId: message.id,
+                ...(messageId !== undefined && messageId !== '' && { messageId }),
                 from: addressOf(header(message, 'From')),
                 to: addressOf(header(message, 'To')),
                 ...(subject !== undefined && { subject }),
@@ -92,8 +105,7 @@ export const gmail: EdgeChannel = {
                 ...(inReplyTo !== undefined && { inReplyTo: inReplyTo.trim() })
             });
         }
-        await access.keepCursor(history.historyId === undefined ? latest : String(history.historyId));
-        return events;
+        return { events, cursor: next };
     },
     async watch(access, params) {
         const topic = params['topic'];

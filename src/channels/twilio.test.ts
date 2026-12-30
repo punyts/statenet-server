@@ -59,8 +59,8 @@ describe('twilioSms', () => {
         const reply = twilioSms.reply!({ method: 'POST', url: 'https://edge.example/hooks/h1', headers: formHeaders, body: form(inbound) });
 
         // Assert
-        expect(message).toMatchObject([{ kind: 'message', providerId: 'SM9', from: '+15552223333', to: '+15550001111', body: 'Yes please' }]);
-        expect(report).toEqual([{ kind: 'report', providerId: 'SM123', state: 'delivered' }]);
+        expect(message.events).toMatchObject([{ kind: 'message', providerId: 'SM9', from: '+15552223333', to: '+15550001111', body: 'Yes please' }]);
+        expect(report).toEqual({ events: [{ kind: 'report', providerId: 'SM123', state: 'delivered' }] });
         expect(reply).toMatchObject({ contentType: expect.stringContaining('text/xml'), body: expect.stringContaining('<Response></Response>') });
         expect(['accepted', 'sent', 'read', 'undelivered', 'other'].map(deliveryState)).toEqual(['queued', 'sent', 'read', 'failed', undefined]);
     });

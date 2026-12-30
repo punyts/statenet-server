@@ -73,15 +73,15 @@ export const twilioSms: EdgeChannel = {
     async receive(body) {
         const form = fieldsOf(body);
         const id = form['MessageSid'] ?? form['SmsSid'];
-        if (id === undefined) return [];
+        if (id === undefined) return { events: [] };
         const status = form['MessageStatus'] ?? form['SmsStatus'];
         if (status !== undefined && status !== 'received') {
             const state = deliveryState(status);
-            return state === undefined ? [] : [{ kind: 'report', providerId: id, state }];
+            return { events: state === undefined ? [] : [{ kind: 'report', providerId: id, state }] };
         }
-        if (form['From'] === undefined || form['To'] === undefined) return [];
+        if (form['From'] === undefined || form['To'] === undefined) return { events: [] };
         const event: ChannelEvent = { kind: 'message', providerId: id, from: form['From'], to: form['To'], body: form['Body'] ?? '', sentAt: new Date().toISOString() };
-        return [event];
+        return { events: [event] };
     },
     reply: () => EMPTY_TWIML
 };

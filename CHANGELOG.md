@@ -9,8 +9,9 @@
   checkout effect's form body (return URLs on the app's page), its `leave` path, a Stripe-signed hook merging into
   `payments`, and `/leave/` redirecting. The billing test signs with `stripeSignatureOf`.
 - **Email, texts and calls.** `communicationAdapters()` (`src/channels/`) gives `serve` its channel adapters:
-  `gmail` (send, Pub/Sub pushes read through the mailbox's history, watch) and `jmap` (RFC 8620/8621: send, pushes
-  through `Email/changes`, push subscription and its verification), `twilioSms` and `twilioVoice` (calls held by
+  `gmail` (send, Pub/Sub pushes read through every page of the mailbox's history, watch) and `jmap` (RFC 8620/8621:
+  send, pushes through `Email/changes` while it has more, push subscription and its verification), each keying a
+  received message by the provider's own id and returning the next cursor for the hook to keep, `twilioSms` and `twilioVoice` (calls held by
   TwiML, changed through the Calls API, recorded for listening), `deepgram` (speech to text) and `elevenLabs` (text to
   speech); `twilioVerifier` checks Twilio's signature and `mailTokenVerifier` a mailbox push's token. `pgEdgeBackend`
   gives the edge `PgChannelLedger`. Tests: `src/channels/twilio.test.ts`, `mail.test.ts`, `speech.test.ts` (recorded

@@ -59,7 +59,7 @@ describe('gmail', () => {
         expect(raw).toContain('In-Reply-To: <prev@mail.example>');
     });
 
-    it('should keep the first push as its cursor, then read new Inbox mail from the history and skip what it sent', async () => {
+    it('should take the first push as its cursor, then read new Inbox mail from the history, keyed by Gmail\'s id, and skip what it sent', async () => {
         // Arrange
         const message = (id: string, labels: string[], from: string) => ({
             json: {
@@ -80,14 +80,42 @@ describe('gmail', () => {
 
         // Act
         const first = await gmail.receive(pushOf('100'), access);
+        await access.keepCursor(first.cursor as string);
         const next = await gmail.receive(pushOf('105'), access);
 
         // Assert
-        expect(first).toEqual([]);
+        expect(first).toEqual({ events: [], cursor: '100' });
         expect(access.requests[0]?.url).toBe('/users/me/history?startHistoryId=100&historyTypes=messageAdded&labelId=INBOX');
         expect(access.requests[1]?.url).toBe('/users/me/messages/m1?format=full');
-        expect(next).toEqual([{ kind: 'message', providerId: '<m1@mail.example>', from: 'bo@example.com', to: 'ana@example.com', subject: 'Re: Hi', body: 'Sounds good', sentAt: new Date(1767000000000).toISOString(), inReplyTo: '<mine@example.com>' }]);
-        expect(access.kept).toEqual(['100', '105']);
+        expect(next).toEqual({
+            events: [{ kind: 'message', providerId: 'm1', messageId: '<m1@mail.example>', from: 'bo@example.com', to: 'ana@example.com', subject: 'Re: Hi', body: 'Sounds good', sentAt: new Date(1767000000000).toISOString(), inReplyTo: '<mine@example.com>' }],
+            cursor: '105'
+        });
+        expect(access.kept).toEqual(['100']);
+    });
+
+    it('should follow the history\'s pages and keep nothing itself', async () => {
+        // Arrange
+        const message = (id: string) => ({ json: { id, labelIds: ['INBOX'], internalDate: '1767000000000', payload: { mimeType: 'text/plain', headers: [], body: { data: Buffer.from('Hi').toString('base64url') } } } });
+        const access = testAccess({
+            baseUrl: GMAIL,
+            cursor: '100',
+            answers: [
+                { json: { history: [{ id: '101', messagesAdded: [{ message: { id: 'm1' } }] }], historyId: '110', nextPageToken: 'p2' } },
+                { json: { history: [{ id: '102', messagesAdded: [{ message: { id: 'm2' } }, { message: { id: 'm1' } }] }], historyId: '110' } },
+                message('m1'),
+                message('m2')
+            ]
+        });
+
+        // Act
+        const read = await gmail.receive(pushOf('110'), access);
+
+        // Assert
+        expect(access.requests[1]?.url).toBe('/users/me/history?startHistoryId=100&historyTypes=messageAdded&labelId=INBOX&pageToken=p2');
+        expect(read.events.map((event) => event.providerId)).toEqual(['m1', 'm2']);
+        expect(read.cursor).toBe('110');
+        expect(access.kept).toEqual([]);
     });
 
     it('should start again from now when Gmail no longer keeps the cursor, and watch a named topic', async () => {
@@ -99,9 +127,9 @@ describe('gmail', () => {
         await gmail.watch!(access, { topic: 'projects/acme/topics/mail' });
 
         // Assert
-        expect(events).toEqual([]);
+        expect(events).toEqual({ events: [], cursor: '200' });
         expect(JSON.parse(String(access.requests[1]?.body))).toEqual({ topicName: 'projects/acme/topics/mail', labelIds: ['INBOX'] });
-        expect(access.kept).toEqual(['200', '300']);
+        expect(access.kept).toEqual(['300']);
         await expect(gmail.watch!(access, { topic: 'mail' })).rejects.toThrow('Pub/Sub topic');
     });
 });
@@ -155,11 +183,14 @@ describe('jmap', () => {
         const changed = await jmap.receive({ '@type': 'StateChange', changed: { u1: { Email: 's2' } } }, access);
 
         // Assert
-        expect(verified).toEqual([]);
+        expect(verified).toEqual({ events: [] });
         expect(JSON.parse(String(access.requests[1]?.body)).methodCalls[0][1]).toEqual({ update: { p1: { verificationCode: 'code-1' } } });
         expect(JSON.parse(String(access.requests[3]?.body)).methodCalls[0][1]).toEqual({ accountId: 'u1', sinceState: 's1' });
-        expect(changed).toEqual([{ kind: 'message', providerId: 'e1@mail.example', from: 'bo@example.com', to: 'ana@example.com', subject: 'Re: Hi', body: 'Sounds good', sentAt: '2026-12-29T10:00:00Z', inReplyTo: 'mine@example.com' }]);
-        expect(access.kept).toEqual(['s2']);
+        expect(changed).toEqual({
+            events: [{ kind: 'message', providerId: 'e1', messageId: 'e1@mail.example', from: 'bo@example.com', to: 'ana@example.com', subject: 'Re: Hi', body: 'Sounds good', sentAt: '2026-12-29T10:00:00Z', inReplyTo: 'mine@example.com' }],
+            cursor: 's2'
+        });
+        expect(access.kept).toEqual([]);
     });
 
     it('should refuse a method error by its type alone', async () => {
