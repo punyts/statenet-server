@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **The library's communication templates over HTTP.** `src/connections/communication.test.ts` takes gmail, jmap,
+  deepgram and elevenlabs with their endpoints and hooks, stores a Twilio-signed inbound text by its MessageSid with
+  the TwiML reply `<Response/>` while refusing a forged one, and answers a Twilio call with TwiML that plays a media
+  link and records the caller.
 - **Connection tests read templates as data.** `src/connections/payments.test.ts` carries Stripe as a template record whose
   hook check is the signature scheme as data (`timestamp-body`, the `t` and `v1` pairs), no adapter, until the library
   holds it; `hooks.test.ts` takes the library seed's `universal.connection.templates` records (`fixedTemplates`). Both
