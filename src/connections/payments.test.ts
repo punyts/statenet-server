@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { join } from 'node:path';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PreviewBrowser, UiToolDefinition } from '@punyts/statenet/stateui';
+import { SEED_OWNERS, seedDirOf } from '@punyts/statenet';
 import { CallLimits, Connections, LeavePages, MemoryEdgeRecords, SecretBox, fixedTemplates, httpEffect, stripeSignatureOf, templateOf } from '@punyts/statenet/edge';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
@@ -14,81 +17,13 @@ const WORKSPACE = '00000000-0000-4000-8000-0000000000d1';
 const USER = '00000000-0000-4000-8000-0000000000d2';
 const LOCAL = { allowHttp: true, allowPrivate: true };
 const SECRET_KEY = 'a-test-secret-key-of-length';
-/** Stripe as a template record: its signature scheme is data (timestamp-body, the t and v1 pairs), no adapter */
-const stripe = templateOf({
-    name: 'stripe',
-    title: 'Stripe',
-    summary: "Take a payment on Stripe's own checkout page, and hear when it is paid, failed or refunded",
-    purposes: ['take a card payment', 'checkout for an order', 'payments and refunds', 'sell tickets or bookings online'],
-    baseUrl: 'https://api.stripe.com',
-    auth: { kind: 'key', in: 'header', name: 'Authorization', prefix: 'Bearer ' },
-    leaveHosts: ['checkout.stripe.com'],
-    endpoints: [
-        {
-            // A Checkout Session for one payment record: amount in the currency's minor unit (cents), payment the
-            // record's key, of the record it is for; the person comes back to a screen of the app either way
-            name: 'checkout',
-            method: 'POST',
-            path: '/v1/checkout/sessions',
-            bodyKind: 'form',
-            body: {
-                mode: 'payment',
-                'line_items[0][quantity]': '1',
-                'line_items[0][price_data][currency]': '{currency}',
-                'line_items[0][price_data][unit_amount]': '{amount}',
-                'line_items[0][price_data][product_data][name]': '{title}',
-                client_reference_id: '{payment}',
-                'metadata[payment]': '{payment}',
-                'metadata[for]': '{for}',
-                'payment_intent_data[metadata][payment]': '{payment}',
-                'payment_intent_data[metadata][for]': '{for}',
-                success_url: '{app.page}/screens/{back}',
-                cancel_url: '{app.page}/screens/{cancel}'
-            },
-            map: { providerId: '$.id' },
-            leave: 'url'
-        },
-        {
-            name: 'payment',
-            method: 'GET',
-            path: '/v1/checkout/sessions/{providerId}',
-            map: {
-                providerId: '$.id',
-                amount: '$.amount_total / 100',
-                currency: '$.currency',
-                state: "$.payment_status == 'paid' || $.payment_status == 'no_payment_required' ? 'paid' : ($.status == 'expired' ? 'failed' : 'pending')",
-                for: '$.metadata.for'
-            }
-        }
-    ],
-    hooks: [
-        {
-            // Each event of a payment the app started merges into its payment record, by the record's key, only
-            // when it moves the state forward (pending, then paid or failed, then refunded): Stripe sends events in
-            // any order and again, so a late or repeated one changes nothing, and paidAt stays the first
-            name: 'payments',
-            check: { kind: 'hmac', header: 'Stripe-Signature', algorithm: 'sha256', encoding: 'hex', signs: 'timestamp-body', pairs: { timestamp: 't', signature: 'v1' } },
-            deliver: {
-                kind: 'dataset',
-                dataset: 'payments',
-                when: "$.data.object.metadata.payment != null && includes(['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed', 'checkout.session.expired', 'charge.refunded'], $.type) && ($.type != 'charge.refunded' || $.data.object.amount_refunded == $.data.object.amount)",
-                key: '$.data.object.metadata.payment',
-                forward: { field: 'state', rank: { pending: 0, paid: 1, failed: 1, refunded: 2 } },
-                map: {
-                    state: "$.type == 'charge.refunded' ? 'refunded' : ($.type == 'checkout.session.async_payment_failed' || $.type == 'checkout.session.expired' ? 'failed' : ($.data.object.payment_status == 'paid' ? 'paid' : 'pending'))",
-                    providerId: "$.type == 'charge.refunded' ? null : $.data.object.id",
-                    amount: "$.type == 'charge.refunded' ? null : $.data.object.amount_total / 100",
-                    currency: '$.data.object.currency',
-                    for: '$.data.object.metadata.for',
-                    paidAt: "$.type != 'charge.refunded' && $.data.object.payment_status == 'paid' ? now() : null"
-                }
-            }
-        }
-    ],
-    secret: "A restricted key of your Stripe account (dashboard.stripe.com, Developers, API keys) that may write Checkout Sessions; a test key (rk_test_ or sk_test_) until you go live. Then add a webhook endpoint at the payments hook's address, with the events checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired and charge.refunded, and give the hook its signing secret (whsec_)"
-});
-if (stripe === undefined) throw new Error('no stripe template');
-const templates = fixedTemplates([stripe]);
+/** Stripe as the library's template record (universal.connection.templates, statenet's seed): its signature scheme, checkout and hook are data */
+const templates = (() => {
+    const part = JSON.parse(readFileSync(join(seedDirOf(SEED_OWNERS.library), 'data', 'universal.connection.templates.json'), 'utf8')) as { data: { records: Record<string, unknown> } };
+    return fixedTemplates(Object.values(part.data.records).flatMap((record) => templateOf(record) ?? []));
+})();
+const stripe = await templates.named('stripe');
+if (stripe === undefined) throw new Error('no stripe template in the library');
 
 const silent = { info: () => undefined };
 const noClient: PreviewBrowser = {
@@ -201,6 +136,8 @@ describe('Payments through the Stripe template', () => {
                     { op: 'set', field: 'amount', type: 'number' },
                     { op: 'set', field: 'currency', type: 'string' },
                     { op: 'set', field: 'state', type: 'string' },
+                    { op: 'set', field: 'reported', type: 'string' },
+                    { op: 'set', field: 'refunded', type: 'number' },
                     { op: 'set', field: 'for', type: 'string' },
                     { op: 'set', field: 'providerId', type: 'string' },
                     { op: 'set', field: 'paidAt', type: 'string' }
@@ -214,7 +151,7 @@ describe('Payments through the Stripe template', () => {
             await test.drop();
         });
 
-        it('should merge a Stripe-signed completed checkout into the payment record of its key, and no late or repeated event after it', async () => {
+        it('should merge what a Stripe-signed event reports into the payment record of its key, and leave its state to the logic', async () => {
             // Arrange
             const made = await magnetic.connections.create(aliceId, aliceId, { name: 'stripe', baseUrl: 'https://api.stripe.com', auth: stripe.auth });
             const input = stripe.hooks?.find((hook) => hook.name === 'payments');
@@ -223,7 +160,7 @@ describe('Payments through the Stripe template', () => {
             await magnetic.connections.setHookSecret(made.id, hook.id, 'whsec_test');
             const body = JSON.stringify({ id: 'evt_1', type: 'checkout.session.completed', data: { object: { id: 'cs_1', amount_total: 1250, currency: 'eur', payment_status: 'paid', metadata: { payment: 'p1', for: 'orders.o7' } } } });
             const post = (signature: string, sent = body) => fetch(`${magnetic.origin}/hooks/${hook.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': signature }, body: sent });
-            const late = JSON.stringify({ id: 'evt_0', type: 'checkout.session.completed', data: { object: { id: 'cs_1', amount_total: 1250, currency: 'eur', payment_status: 'unpaid', metadata: { payment: 'p1', for: 'orders.o7' } } } });
+            const refund = JSON.stringify({ id: 'evt_2', type: 'charge.refunded', data: { object: { id: 'ch_1', amount: 1250, amount_refunded: 1250, currency: 'eur', metadata: { payment: 'p1', for: 'orders.o7' } } } });
             const read = async (): Promise<Record<string, unknown>> => {
                 const found = (await tool(tools, 'ui_data_query', { dataset: 'payments' })) as { records?: { key: string; record: Record<string, unknown> }[] };
                 return found.records?.find((each) => each.key === 'p1')?.record ?? {};
@@ -233,23 +170,23 @@ describe('Payments through the Stripe template', () => {
             const forged = await post(stripeSignatureOf(body, 'whsec_other'));
             const answer = await post(stripeSignatureOf(body, 'whsec_test'));
             let record: Record<string, unknown> = {};
-            for (let tries = 0; tries < 50 && record['state'] !== 'paid'; tries++) {
+            for (let tries = 0; tries < 50 && record['reported'] !== 'paid'; tries++) {
                 await new Promise((resolve) => setTimeout(resolve, 100));
                 record = await read();
             }
-            const lateAnswer = await post(stripeSignatureOf(late, 'whsec_test'), late);
-            const repeated = await post(stripeSignatureOf(body, 'whsec_test'));
-            await new Promise((resolve) => setTimeout(resolve, 1500));
-            const after = await read();
+            const refundAnswer = await post(stripeSignatureOf(refund, 'whsec_test'), refund);
+            let after: Record<string, unknown> = {};
+            for (let tries = 0; tries < 50 && after['reported'] !== 'refunded'; tries++) {
+                await new Promise((resolve) => setTimeout(resolve, 100));
+                after = await read();
+            }
 
             // Assert
             expect(forged.status).toBe(401);
             expect(answer.status).toBe(200);
-            expect(record).toMatchObject({ title: 'Tea', amount: 12.5, currency: 'eur', state: 'paid', providerId: 'cs_1', for: 'orders.o7' });
-            expect(typeof record['paidAt']).toBe('string');
-            expect(lateAnswer.status).toBe(200);
-            expect(repeated.status).toBe(200);
-            expect(after).toMatchObject({ state: 'paid', paidAt: record['paidAt'] });
+            expect(record).toMatchObject({ title: 'Tea', amount: 12.5, currency: 'eur', state: 'pending', reported: 'paid', providerId: 'cs_1', for: 'orders.o7' });
+            expect(refundAnswer.status).toBe(200);
+            expect(after).toMatchObject({ amount: 12.5, reported: 'refunded', refunded: 12.5, providerId: 'cs_1', state: 'pending' });
         });
 
         it("should send a person from a leave path to the provider's page", async () => {

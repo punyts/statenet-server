@@ -15,9 +15,11 @@
   `EDGE_VAPID_PRIVATE_KEY` and `EDGE_VAPID_SUBJECT` (all three or none, checked as a P-256 pair) turn on Web Push;
   `statenet-server vapid-keys` prints a new pair. Tests: `src/server/notices.test.ts` (list, open, mark read,
   preferences, push subscription and service worker over HTTP), `src/options.test.ts`.
-- **Payments through the Stripe template, tested over HTTP.** `src/connections/payments.test.ts` covers the
-  checkout effect's form body (return URLs on the app's page), its `leave` path, a Stripe-signed hook merging into
-  `payments`, and `/leave/` redirecting. The billing test signs with `stripeSignatureOf`.
+- **Payments through the library's Stripe record, tested over HTTP.** `src/connections/payments.test.ts` takes
+  `stripe` from the library seed's `universal.connection.templates` and covers the checkout effect's form body (return
+  URLs on the app's page), its `leave` path, a Stripe-signed paid event and a full refund merging what Stripe reported
+  into the `payments` record (its state is the library logic's), and `/leave/` redirecting. The billing test signs with
+  `stripeSignatureOf`.
 - **The channel adapters are gone.** Breaking. `src/channels/` (`communicationAdapters`, the Gmail, JMAP, Twilio,
   Deepgram and ElevenLabs adapters, `twilioVerifier`, `mailTokenVerifier`) and `src/testing/providerAccess.ts` are
   removed, and `pgEdgeBackend` no longer gives the edge a channel ledger: those providers are records of the
