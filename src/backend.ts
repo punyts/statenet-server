@@ -45,6 +45,7 @@ import { STATEUI_WORKSPACE_EXPORTS, STATEUI_WORKSPACE_TABLES } from '@punyts/sta
 import { CatalogEmbeddings, embeddingSources, EmbeddingIndex, KnowledgeIndex, knowledgeTool, listenToPartChanges, RecordSimilarity, Search, SIMILAR_PROCEDURE, similarProcedure, similarTool, workspaceSaves } from '@punyts/stateui-pg';
 import type { Embedder, KnowledgeChunk, KnowledgeCorpus } from '@punyts/stateui-pg';
 import { pgEdgeStores } from './edgeStores.js';
+import { chromiumPrinter } from './print/chromiumPrinter.js';
 import { ALL_MIGRATIONS } from './storage/db.js';
 import { ensureSystemOwners } from './storage/systemOwners.js';
 import { pgWorkspaceStorage } from './storage/workspace/workspaceStorage.js';
@@ -68,6 +69,8 @@ export function chromiumAgentBrowsers(): AgentBrowsers {
                     await context.addCookies([{ ...signIn(), httpOnly: true, sameSite: 'Strict' }]);
                 })
             }),
+        // PDFs of documents and slide decks, printed in the same engine and each workspace's context
+        printer: chromiumPrinter(chromium),
         close: () => chromium.close()
     };
 }

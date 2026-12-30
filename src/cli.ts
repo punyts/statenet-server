@@ -20,12 +20,12 @@ import { assertMigrated, createDatabase, grantAggregateRole, grantAppRole, grant
 import type { NamespaceReader } from '@punyts/statenet-pg';
 import { createFileObjectStore } from '@punyts/statenet/edge';
 import type { Embedder } from '@punyts/stateui-pg';
-import { Feedback, StateEdgeRecords } from '@punyts/statenet/edge';
+import { Feedback, MockEdgeModel, StateEdgeRecords } from '@punyts/statenet/edge';
 import { OwnerNumbers } from '@punyts/statenet/node';
 import { PgEdgeRecordStorage, PgOwnerStore } from '@punyts/statenet-pg';
 import { AGGREGATE_READS, ALL_MIGRATIONS } from './storage/db.js';
 import type { OidcProvider } from '@punyts/statenet/edge';
-import { magneticAgent } from '@punyts/magnetic-agent';
+import { ClaudeAskModel, magneticAgent } from '@punyts/magnetic-agent';
 import { MockAgentModel } from '@punyts/magnetic-agent/testing';
 import { startMockOidcProvider } from '@punyts/statenet/edge/testing';
 
@@ -366,6 +366,8 @@ async function main(): Promise<void> {
         ...(options.stripe !== undefined && { payments: { stripe: options.stripe } }),
         ...(options.admins.length > 0 && { admins: options.admins }),
         ...(serverOrgs.length > 0 && { serverOrgs }),
+        // The model apps ask (`$.functions.host.ask`): Claude, or with the mock agent an empty answer and no API call
+        model: options.mockAgent ? new MockEdgeModel(() => ({})) : new ClaudeAskModel(),
         agent: { make: magneticAgent({ ...(options.mockAgent && { model: new MockAgentModel() }), modelName: options.model, ...(options.models !== undefined && { models: options.models }), effort: options.effort }), web: options.agentWeb, budgets: { dailyPerUser: options.dailyBudget, monthly: options.monthlyBudget } }
     });
     for (const provider of server.signIn.providers) process.stderr.write(`statenet-server: ${provider.name} redirect URI ${server.signIn.redirectUri(provider.name)}\n`);

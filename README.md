@@ -25,6 +25,12 @@ What it builds on:
   (`componentLibrary()`).
 - `chromiumAgentBrowsers()`: the agent's headless browsers, one Chromium (stateui-mcp's `SharedChromium`) with a
   context per workspace signed in as its agent, each preview a `BrowserPreview` over the workspace's hub.
+- `chromiumPrinter(chromium)`, `imagePdf(sheets)`: the `EdgePrinter` of app logic's `$.functions.host.pdf`, which
+  `chromiumAgentBrowsers` gives as its `printer`: in the workspace's context of the same Chromium it opens the app's
+  screen with print styles and takes each page of a `document` (`ui-page`) or slide of a `slideDeck` (`ui-slide`)
+  as a JPEG at twice the CSS pixels, one on each sheet of the PDF. The app runs in a frame of its own origin, which
+  Chromium's own PDF cuts at one page, so the PDF holds pictures, not text. `serve` gives the edge `ClaudeAskModel`
+  as its model for `$.functions.host.ask` (with `--mock-agent`, a mock answering `{}`).
 - `startPgEdge(options)`: `startEdge` over `pgEdgeBackend`, with `database`, `embedder` and `agentBrowser` beside the
   edge's options (`systemSeed`, the product's system seed folder, among them); it answers the running edge with `database`, `index` and `similarity`.
 - `ALL_MIGRATIONS`: statenet-pg's, the edge's and stateui-pg's, in order. `AGGREGATE_READS`.
