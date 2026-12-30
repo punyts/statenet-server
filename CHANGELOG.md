@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **Payments through the Stripe template, tested over HTTP.** `src/connections/payments.test.ts` covers the
+  checkout effect's form body (return URLs on the app's page), its `leave` path, a Stripe-signed hook merging into
+  `payments`, and `/leave/` redirecting. The billing test signs with `stripeSignatureOf`.
 - **Email, texts and calls.** `communicationAdapters()` (`src/channels/`) gives `serve` its channel adapters:
   `gmail` (send, Pub/Sub pushes read through the mailbox's history, watch) and `jmap` (RFC 8620/8621: send, pushes
   through `Email/changes`, push subscription and its verification), `twilioSms` and `twilioVoice` (calls held by

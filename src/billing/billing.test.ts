@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { signatureOf, Stripe } from '@punyts/statenet/edge';
+import { stripeSignatureOf, Stripe } from '@punyts/statenet/edge';
 import { startPgEdge } from '../backend.js';
 import type { RunningPgEdge } from '../backend.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
@@ -39,19 +39,19 @@ describe('Stripe events', () => {
 
     it('should read a paid checkout and a refund once their signature holds', () => {
         const body = paidEvent('cs_1', 'u1', 2500);
-        expect(stripe.event(body, signatureOf(body, WEBHOOK_SECRET, NOW), NOW)).toEqual({ kind: 'paid', session: 'cs_1', userId: 'u1', dollars: 25, paymentIntent: 'pi_cs_1' });
+        expect(stripe.event(body, stripeSignatureOf(body, WEBHOOK_SECRET, NOW), NOW)).toEqual({ kind: 'paid', session: 'cs_1', userId: 'u1', dollars: 25, paymentIntent: 'pi_cs_1' });
         const refund = refundEvent('cs_1', 1000);
-        expect(stripe.event(refund, signatureOf(refund, WEBHOOK_SECRET, NOW), NOW)).toEqual({ kind: 'refunded', paymentIntent: 'pi_cs_1', dollars: 10 });
+        expect(stripe.event(refund, stripeSignatureOf(refund, WEBHOOK_SECRET, NOW), NOW)).toEqual({ kind: 'refunded', paymentIntent: 'pi_cs_1', dollars: 10 });
     });
 
     it('should refuse an unsigned, wrongly signed, changed or old event, and ignore another currency', () => {
         const body = paidEvent('cs_2', 'u1', 1000);
         expect(() => stripe.event(body, undefined, NOW)).toThrow('not signed');
-        expect(() => stripe.event(body, signatureOf(body, 'whsec_other', NOW), NOW)).toThrow('does not match');
-        expect(() => stripe.event(body.replace('1000', '100000'), signatureOf(body, WEBHOOK_SECRET, NOW), NOW)).toThrow('does not match');
-        expect(() => stripe.event(body, signatureOf(body, WEBHOOK_SECRET, new Date(NOW.getTime() - 10 * 60_000)), NOW)).toThrow('too old');
+        expect(() => stripe.event(body, stripeSignatureOf(body, 'whsec_other', NOW), NOW)).toThrow('does not match');
+        expect(() => stripe.event(body.replace('1000', '100000'), stripeSignatureOf(body, WEBHOOK_SECRET, NOW), NOW)).toThrow('does not match');
+        expect(() => stripe.event(body, stripeSignatureOf(body, WEBHOOK_SECRET, new Date(NOW.getTime() - 10 * 60_000)), NOW)).toThrow('too old');
         const euros = paidEvent('cs_3', 'u1', 1000, 'eur');
-        expect(stripe.event(euros, signatureOf(euros, WEBHOOK_SECRET, NOW), NOW)).toEqual({ kind: 'ignored', type: 'checkout.session.completed' });
+        expect(stripe.event(euros, stripeSignatureOf(euros, WEBHOOK_SECRET, NOW), NOW)).toEqual({ kind: 'ignored', type: 'checkout.session.completed' });
     });
 });
 
@@ -74,7 +74,7 @@ describe("Buying agent use for one's own apps", () => {
     const buy = (amount: string, site = 'same-origin'): Promise<Response> =>
         fetch(`${magnetic.origin}/settings/billing/pay?amount=${amount}`, { redirect: 'manual', headers: { cookie: alice.cookie, 'Sec-Fetch-Site': site } });
     const deliver = (body: string, secret = WEBHOOK_SECRET): Promise<Response> =>
-        fetch(`${magnetic.origin}/billing/stripe`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': signatureOf(body, secret) }, body });
+        fetch(`${magnetic.origin}/billing/stripe`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': stripeSignatureOf(body, secret) }, body });
 
     beforeAll(async () => {
         test = await edgeTestDatabase();
@@ -197,7 +197,7 @@ describe('Buying and leasing a pack', () => {
         return JSON.parse(/<script type="application\/json" id="page-app-data">(.*?)<\/script>/s.exec(html)?.[1] as string) as Record<string, Record<string, unknown>>;
     };
     const buy = (pack: string, site = 'same-origin'): Promise<Response> => fetch(`${magnetic.origin}/library/buy?pack=${pack}`, { redirect: 'manual', headers: { cookie: alice.cookie, 'Sec-Fetch-Site': site } });
-    const deliver = (body: string): Promise<Response> => fetch(`${magnetic.origin}/billing/stripe`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': signatureOf(body, WEBHOOK_SECRET) }, body });
+    const deliver = (body: string): Promise<Response> => fetch(`${magnetic.origin}/billing/stripe`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': stripeSignatureOf(body, WEBHOOK_SECRET) }, body });
     const completed = (form: URLSearchParams, session: string, subscription?: string): string =>
         JSON.stringify({ id: `evt_${session}`, type: 'checkout.session.completed', data: { object: { id: session, payment_status: 'paid', currency: form.get('line_items[0][price_data][currency]'), amount_total: Number(form.get('line_items[0][price_data][unit_amount]')), payment_intent: `pi_${session}`, ...(subscription !== undefined && { subscription }), metadata: { owner: form.get('metadata[owner]'), pack: form.get('metadata[pack]'), licence: form.get('metadata[licence]'), user_id: form.get('metadata[user_id]') } } } });
 
