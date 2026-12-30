@@ -18,14 +18,10 @@
 - **Payments through the Stripe template, tested over HTTP.** `src/connections/payments.test.ts` covers the
   checkout effect's form body (return URLs on the app's page), its `leave` path, a Stripe-signed hook merging into
   `payments`, and `/leave/` redirecting. The billing test signs with `stripeSignatureOf`.
-- **Email, texts and calls.** `communicationAdapters()` (`src/channels/`) gives `serve` its channel adapters:
-  `gmail` (send, Pub/Sub pushes read through every page of the mailbox's history, watch) and `jmap` (RFC 8620/8621:
-  send, pushes through `Email/changes` while it has more, push subscription and its verification), each keying a
-  received message by the provider's own id and returning the next cursor for the hook to keep, `twilioSms` and `twilioVoice` (calls held by
-  TwiML, changed through the Calls API, recorded for listening), `deepgram` (speech to text) and `elevenLabs` (text to
-  speech); `twilioVerifier` checks Twilio's signature and `mailTokenVerifier` a mailbox push's token. `pgEdgeBackend`
-  gives the edge `PgChannelLedger`. Tests: `src/channels/twilio.test.ts`, `mail.test.ts`, `speech.test.ts` (recorded
-  request and answer shapes, no network), `src/channels/channels.test.ts` (a signed inbound text over HTTP).
+- **The channel adapters are gone.** Breaking. `src/channels/` (`communicationAdapters`, the Gmail, JMAP, Twilio,
+  Deepgram and ElevenLabs adapters, `twilioVerifier`, `mailTokenVerifier`) and `src/testing/providerAccess.ts` are
+  removed, and `pgEdgeBackend` no longer gives the edge a channel ledger: those providers are records of the
+  library's connection templates. Test: `src/connections`.
 - **Datasets' change logs.** `pgEdgeBackend` gives the edge `PgDataChangeLog` as `dataChanges`, so a dataset with
   `audit: true` keeps a change log and apps read it through `$.functions.host.history`. Test:
   `src/server/dataChanges.test.ts` (no sensitive or other value reaches the log or the report; a dataset without audit

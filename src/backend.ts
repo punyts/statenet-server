@@ -44,7 +44,6 @@ import { Chats, databaseExclusive, HookInbox, OwnerKeys, pgRetentionRows, pgWork
 import { PgEdgeRecordStorage } from '@punyts/statenet-pg';
 import { PgJobStore } from '@punyts/statenet-pg/edge';
 import { PgNoticeStore } from '@punyts/statenet-pg/edge';
-import { PgChannelLedger } from '@punyts/statenet-pg/edge';
 import { PgDataChangeLog } from '@punyts/statenet-pg/edge';
 import { STATEUI_WORKSPACE_EXPORTS, STATEUI_WORKSPACE_TABLES } from '@punyts/stateui-pg';
 import { CatalogEmbeddings, embeddingSources, EmbeddingIndex, KnowledgeIndex, knowledgeTool, listenToPartChanges, RecordSimilarity, Search, SIMILAR_PROCEDURE, similarProcedure, similarTool, workspaceSaves } from '@punyts/stateui-pg';
@@ -189,7 +188,6 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions): PgEd
                 budgets: new Budgets(records, context.budgets),
                 chats: new Chats(db, { embed }),
                 hookInbox: new HookInbox(db),
-                channelLedger: new PgChannelLedger(db),
                 keys: new OwnerKeys(db, context.box, objectStore),
                 stamps: new Stamps(records),
                 parties: new Parties(records),
