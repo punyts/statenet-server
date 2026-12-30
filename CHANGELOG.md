@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Datasets' change logs.** `pgEdgeBackend` gives the edge `PgDataChangeLog` as `dataChanges`, so a dataset with
+  `audit: true` keeps a change log and apps read it through `$.functions.host.history`. Test:
+  `src/server/dataChanges.test.ts` (no sensitive or other value reaches the log or the report; a dataset without audit
+  logs nothing; the Data page turns it off and sets retention).
 - **Parties, stamps, the add setting and `$.runtime.me` over Postgres.** `pgEdgeBackend` gives the edge `Parties`.
   Tests: `src/server/recordRights.test.ts` ("should let Bob add notes stamped with his party and the time"),
   `src/server/sharing.test.ts` ("should tell the app who uses it").
