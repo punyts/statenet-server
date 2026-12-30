@@ -43,7 +43,7 @@ What it builds on:
 
 ## The command
 
-`statenet-server [serve|migrate|reindex|seed-embeddings|feedback|aggregate|relay-certificate|org|assets]`;
+`statenet-server [serve|migrate|reindex|seed-embeddings|feedback|aggregate|relay-certificate|org|assets|bytes|vapid-keys]`;
 `statenet-server --help` lists every option. `serve` needs `--product <dir>` (`EDGE_PRODUCT`).
 Its environment variables are `EDGE_*`, such as `EDGE_DATABASE_URL`, `EDGE_SECRET_KEY`, `EDGE_PUBLIC_ORIGIN`;
 `EDGE_MAIL_SERVICE` names the service in the emails and is needed with `EDGE_MAIL_FROM`. The service's name, the
@@ -72,6 +72,10 @@ hash, and with `--drop` deletes them from Postgres; run it again until it copies
 
 The server serves Magnetic's market (`@punyts/magnetic-market`, `withMagneticMarket`) at `/market` and installs
 its seed into the system owner beside the product's.
+
+Web Push of notices needs `EDGE_VAPID_PUBLIC_KEY`, `EDGE_VAPID_PRIVATE_KEY` and `EDGE_VAPID_SUBJECT` (a `mailto:` or
+`https:` contact); `statenet-server vapid-keys` prints a new pair. Without them notices reach people in Your apps and by
+email only.
 
 It reports the advisory locks it holds as `statenet-server.lock` (the key's kind, `files` or `errors`, and the `ms` waited).
 

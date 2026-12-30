@@ -3,10 +3,12 @@ import { join } from 'node:path';
 import { AGENT_WEB_MODES } from '@punyts/statenet/edge';
 import type { AgentWeb } from '@punyts/statenet/edge';
 import { parseCategories } from '@punyts/statenet/edge';
+import { vapidSigningKey } from '@punyts/statenet/edge';
+import type { VapidKeys } from '@punyts/statenet/edge';
 
 export interface CliOptions {
     /** The command: run the server (default), apply the migrations, or another below */
-    command: 'serve' | 'migrate' | 'reindex' | 'seed-embeddings' | 'relay-certificate' | 'feedback' | 'aggregate' | 'org' | 'assets' | 'bytes';
+    command: 'serve' | 'migrate' | 'reindex' | 'seed-embeddings' | 'relay-certificate' | 'feedback' | 'aggregate' | 'org' | 'assets' | 'bytes' | 'vapid-keys';
     /** For org and assets: what to do (docs/design/magnetic-market.md) */
     task: HostTask | undefined;
     /** What makes the vectors of semantic search: the local CPU model, word hashing (no model), or nothing */
@@ -59,6 +61,8 @@ export interface CliOptions {
     secretKey: string | undefined;
     /** Invites are emailed through Amazon SES from this verified address, in this region; undefined sends none */
     mail: { from: string; region: string; service: string } | undefined;
+    /** The VAPID keys and subject Web Push of notices is signed with (EDGE_VAPID_*); undefined sends no push */
+    vapid: VapidKeys | undefined;
     /** Plays a scripted agent instead of calling the Claude API, to try the editor without a key */
     mockAgent: boolean;
     /** The agent's model, such as claude-opus-5-5 */
@@ -179,6 +183,8 @@ Commands:
                          that its bundles name and the folder no longer has. Needs --product
   bytes move [--drop]     Copy the contents of byte values kept in Postgres into the record, each checked against
                          its hash; --drop then removes them from Postgres. Run it again until it copies nothing
+  vapid-keys             Print a new VAPID key pair for Web Push as EDGE_VAPID_PUBLIC_KEY and
+                         EDGE_VAPID_PRIVATE_KEY lines, then exit
   relay-certificate      Make a key pair and a node certificate for a statenet-relay (--node-id), write them to
                          --out, and print the authority key the relay checks its parents with. Needs EDGE_SECRET_KEY
 
@@ -248,6 +254,12 @@ Email (environment only):
   EDGE_MAIL_REGION                 The SES region (default us-east-2); credentials come from the machine
   EDGE_MAIL_SERVICE                The name the emails give the service, as in "Sign in to <name>"; needed with
                                    EDGE_MAIL_FROM
+
+Push notifications (environment only):
+  EDGE_VAPID_PUBLIC_KEY            The VAPID public key Web Push of notices is signed with (statenet-server
+  EDGE_VAPID_PRIVATE_KEY           vapid-keys makes a pair); all three or none. Without them, notices reach
+  EDGE_VAPID_SUBJECT               people in Your apps and by email only. The subject is a mailto: or https:
+                                   contact the push services may reach
 
   --mock-provider        Also run a mock OpenID Connect provider on loopback that signs anyone in
                          as a test person, to try the provider flow (env EDGE_MOCK_PROVIDER=true).
@@ -415,6 +427,22 @@ function parseRelays(text: string | undefined): string[] | undefined {
     return urls.length === 0 ? undefined : urls;
 }
 
+/** EDGE_VAPID_PUBLIC_KEY, EDGE_VAPID_PRIVATE_KEY and EDGE_VAPID_SUBJECT: all three, a P-256 pair, or none */
+function parseVapid(env: Readonly<Record<string, string | undefined>>): VapidKeys | undefined {
+    const publicKey = env['EDGE_VAPID_PUBLIC_KEY']?.trim() || undefined;
+    const privateKey = env['EDGE_VAPID_PRIVATE_KEY']?.trim() || undefined;
+    const subject = env['EDGE_VAPID_SUBJECT']?.trim() || undefined;
+    if (publicKey === undefined && privateKey === undefined && subject === undefined) return undefined;
+    if (publicKey === undefined || privateKey === undefined || subject === undefined) throw new UsageError('EDGE_VAPID_PUBLIC_KEY, EDGE_VAPID_PRIVATE_KEY and EDGE_VAPID_SUBJECT go together');
+    const keys = { publicKey, privateKey, subject };
+    try {
+        vapidSigningKey(keys);
+    } catch (error) {
+        throw new UsageError(`Invalid VAPID keys: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    return keys;
+}
+
 export function parseOptions(argv: readonly string[], env: Readonly<Record<string, string | undefined>>): CliOptions {
     let command: CliOptions['command'] = 'serve';
     let databaseUrl = env['EDGE_DATABASE_URL'];
@@ -447,6 +475,7 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     const mailService = env['EDGE_MAIL_SERVICE']?.trim() || undefined;
     if (mailFrom !== undefined && mailService === undefined) throw new UsageError('EDGE_MAIL_FROM needs EDGE_MAIL_SERVICE, the name the emails give the service');
     const mail = mailFrom === undefined || mailService === undefined ? undefined : { from: mailFrom, region: env['EDGE_MAIL_REGION']?.trim() || 'us-east-2', service: mailService };
+    const vapid = parseVapid(env);
     if (secretKey !== undefined && secretKey.length < 16) throw new UsageError('EDGE_SECRET_KEY must be at least 16 characters');
     let mockProvider = env['EDGE_MOCK_PROVIDER'] === 'true';
     let mockAgent = env['EDGE_MOCK_AGENT'] === 'true';
@@ -487,7 +516,7 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     let drop = false;
 
     let first = 0;
-    if (argv[0] === 'serve' || argv[0] === 'migrate' || argv[0] === 'reindex' || argv[0] === 'seed-embeddings' || argv[0] === 'relay-certificate' || argv[0] === 'feedback' || argv[0] === 'aggregate' || argv[0] === 'org' || argv[0] === 'assets' || argv[0] === 'bytes') {
+    if (argv[0] === 'serve' || argv[0] === 'migrate' || argv[0] === 'reindex' || argv[0] === 'seed-embeddings' || argv[0] === 'relay-certificate' || argv[0] === 'feedback' || argv[0] === 'aggregate' || argv[0] === 'org' || argv[0] === 'assets' || argv[0] === 'bytes' || argv[0] === 'vapid-keys') {
         command = argv[0];
         first = 1;
     }
@@ -680,5 +709,5 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     const statenet = meshPort === undefined ? undefined : { meshPort, ...(meshHost !== undefined && { meshHost }), ...(meshUrl !== undefined && { meshUrl }), ...(nodeId !== undefined && { nodeId }), ...(region !== undefined && { region }), ...(group !== undefined && { group }), ...(relays !== undefined && { relays }) };
     const task = (command === 'org' || command === 'assets' || command === 'bytes') && !help ? taskOf(command, words, name, org, prune, drop) : undefined;
     if (task === undefined && !help && (name !== undefined || org !== undefined)) throw new UsageError('--name and --org are for org and assets');
-    return { command, task, databaseUrl, migrate, appRole, aggregateRole, embedding, modelCache, coldBytes, recordBucket, recordRegion, recordDir: recordDir ?? join(dataDir, 'record'), dataDir, product, host, network, port, runtimePort, devUsers: flagUsers ?? envUsers, starter, agentBrowser, runtimeDir, publicOrigin, runtimeOrigin, linkedIn, secretKey, mail, mockProvider, mockAgent, model, models, effort, agentWeb, dailyBudget, internalOrg, internalBudget, admins, stripe, monthlyBudget, statenet, nodeId, out, relay, report, help };
+    return { command, task, databaseUrl, migrate, appRole, aggregateRole, embedding, modelCache, coldBytes, recordBucket, recordRegion, recordDir: recordDir ?? join(dataDir, 'record'), dataDir, product, host, network, port, runtimePort, devUsers: flagUsers ?? envUsers, starter, agentBrowser, runtimeDir, publicOrigin, runtimeOrigin, linkedIn, secretKey, mail, vapid, mockProvider, mockAgent, model, models, effort, agentWeb, dailyBudget, internalOrg, internalBudget, admins, stripe, monthlyBudget, statenet, nodeId, out, relay, report, help };
 }

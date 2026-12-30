@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Notices and Web Push.** `pgEdgeBackend` gives the edge `PgNoticeStore` as `notices`. `EDGE_VAPID_PUBLIC_KEY`,
+  `EDGE_VAPID_PRIVATE_KEY` and `EDGE_VAPID_SUBJECT` (all three or none, checked as a P-256 pair) turn on Web Push;
+  `statenet-server vapid-keys` prints a new pair. Tests: `src/server/notices.test.ts` (list, open, mark read,
+  preferences, push subscription and service worker over HTTP), `src/options.test.ts`.
 - **Payments through the Stripe template, tested over HTTP.** `src/connections/payments.test.ts` covers the
   checkout effect's form body (return URLs on the app's page), its `leave` path, a Stripe-signed hook merging into
   `payments`, and `/leave/` redirecting. The billing test signs with `stripeSignatureOf`.

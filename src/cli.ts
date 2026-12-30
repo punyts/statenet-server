@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { CHAT_SOURCE, localSecretKey, localTls, seedSettings, type ServerOrg } from '@punyts/statenet/edge';
 import { sesMailer } from '@punyts/statenet/edge';
+import { generateVapidKeys } from '@punyts/statenet/edge';
 import { join, resolve } from 'node:path';
 import { generateKeyPair } from '@punyts/statenet';
 import { SecretBox } from '@punyts/statenet/edge';
@@ -73,6 +74,11 @@ async function main(): Promise<void> {
     }
     if (options.help) {
         process.stdout.write(HELP_TEXT);
+        return;
+    }
+    if (options.command === 'vapid-keys') {
+        const keys = generateVapidKeys();
+        process.stdout.write(`EDGE_VAPID_PUBLIC_KEY=${keys.publicKey}\nEDGE_VAPID_PRIVATE_KEY=${keys.privateKey}\n`);
         return;
     }
     if (options.databaseUrl === undefined) {
@@ -363,6 +369,7 @@ async function main(): Promise<void> {
         allowHttpProviders: mock !== undefined,
         secretKey: await secretKey(),
         ...(options.mail !== undefined && { mailer: sesMailer(options.mail) }),
+        ...(options.vapid !== undefined && { vapid: options.vapid }),
         ...(options.statenet !== undefined && { statenet: options.statenet }),
         ...(options.stripe !== undefined && { payments: { stripe: options.stripe } }),
         ...(options.admins.length > 0 && { admins: options.admins }),

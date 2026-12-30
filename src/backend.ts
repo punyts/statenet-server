@@ -43,6 +43,7 @@ import {
 import { Chats, databaseExclusive, HookInbox, OwnerKeys, pgRetentionRows, pgWorkspaceRows } from '@punyts/statenet-pg/edge';
 import { PgEdgeRecordStorage } from '@punyts/statenet-pg';
 import { PgJobStore } from '@punyts/statenet-pg/edge';
+import { PgNoticeStore } from '@punyts/statenet-pg/edge';
 import { PgChannelLedger } from '@punyts/statenet-pg/edge';
 import { PgDataChangeLog } from '@punyts/statenet-pg/edge';
 import { STATEUI_WORKSPACE_EXPORTS, STATEUI_WORKSPACE_TABLES } from '@punyts/stateui-pg';
@@ -200,6 +201,8 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions): PgEd
                 policies,
                 library: new OrgLibrary(records),
                 logicJobs: new PgJobStore(db),
+                // the notices apps send, their badges, delivery preferences and push subscriptions (G5)
+                notices: new PgNoticeStore(db),
                 // the datasets' change logs (G8)
                 dataChanges: new PgDataChangeLog(db),
                 sso: new OrgSso(records, orgs, context.box),

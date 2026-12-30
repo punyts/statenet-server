@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { generateVapidKeys } from '@punyts/statenet/edge';
 import { join } from 'node:path';
 import { parseOptions, UsageError } from './options.js';
 
@@ -94,6 +95,22 @@ describe('parseOptions', () => {
         // Assert
         expect(mail).toEqual({ from: 'hello@example.com', region: 'us-east-2', service: 'Example' });
         expect(() => parseOptions([], { EDGE_MAIL_FROM: 'hello@example.com' })).toThrow('EDGE_MAIL_SERVICE');
+    });
+
+    it('should take the VAPID keys of push notifications all together, and refuse a part or a key that is not P-256', () => {
+        // Arrange
+        const keys = generateVapidKeys();
+        const env = { EDGE_VAPID_PUBLIC_KEY: keys.publicKey, EDGE_VAPID_PRIVATE_KEY: keys.privateKey, EDGE_VAPID_SUBJECT: 'mailto:ops@example.com' };
+
+        // Act
+        const options = parseOptions(['vapid-keys'], env);
+
+        // Assert
+        expect(options.command).toBe('vapid-keys');
+        expect(options.vapid).toEqual({ publicKey: keys.publicKey, privateKey: keys.privateKey, subject: 'mailto:ops@example.com' });
+        expect(parseOptions([], {}).vapid).toBeUndefined();
+        expect(() => parseOptions([], { EDGE_VAPID_PUBLIC_KEY: keys.publicKey })).toThrow('go together');
+        expect(() => parseOptions([], { ...env, EDGE_VAPID_PRIVATE_KEY: 'abc' })).toThrow('Invalid VAPID keys');
     });
 
     it('should run the agent on Haiku 5.5 at high effort with $1 a day and $100 a month by default', () => {
