@@ -5,10 +5,6 @@
   deepgram and elevenlabs with their endpoints and hooks, stores a Twilio-signed inbound text by its MessageSid with
   the TwiML reply `<Response/>` while refusing a forged one, and answers a Twilio call with TwiML that plays a media
   link and records the caller.
-- **Connection tests read templates as data.** `src/connections/payments.test.ts` carries Stripe as a template record whose
-  hook check is the signature scheme as data (`timestamp-body`, the `t` and `v1` pairs), no adapter, until the library
-  holds it; `hooks.test.ts` takes the library seed's `universal.connection.templates` records (`fixedTemplates`). Both
-  pass the template source to `LeavePages` and `connectionTools`.
 - **Tests for stamping merges and part store writes, and family readers.** `recordRights.test.ts` checks that a merge
   from Bob's session keeps the other records and stamps the new one, that `ui_data_write` cannot change a stamp, and
   that a readers dataset people may write admits nobody.
@@ -24,14 +20,14 @@
   URLs on the app's page), its `leave` path, a Stripe-signed paid event and a full refund merging what Stripe reported
   into the `payments` record (its state is the library logic's), and `/leave/` redirecting. The billing test signs with
   `stripeSignatureOf`.
-- **The channel adapters are gone.** Breaking. `src/channels/` (`communicationAdapters`, the Gmail, JMAP, Twilio,
-  Deepgram and ElevenLabs adapters, `twilioVerifier`, `mailTokenVerifier`) and `src/testing/providerAccess.ts` are
-  removed, and `pgEdgeBackend` no longer gives the edge a channel ledger: those providers are records of the
-  library's connection templates. Test: `src/connections`.
 - **Datasets' change logs.** `pgEdgeBackend` gives the edge `PgDataChangeLog` as `dataChanges`, so a dataset with
   `audit: true` keeps a change log and apps read it through `$.functions.host.history`. Test:
   `src/server/dataChanges.test.ts` (no sensitive or other value reaches the log or the report; a dataset without audit
   logs nothing; the Data page turns it off and sets retention).
+- **The channel adapters are gone.** Breaking. `src/channels/` (`communicationAdapters`, the Gmail, JMAP, Twilio,
+  Deepgram and ElevenLabs adapters, `twilioVerifier`, `mailTokenVerifier`) and `src/testing/providerAccess.ts` are
+  removed, and `pgEdgeBackend` no longer gives the edge a channel ledger: those providers are records of the
+  library's connection templates. Test: `src/connections`.
 - **Parties, stamps, the add setting and `$.runtime.me` over Postgres.** `pgEdgeBackend` gives the edge `Parties`.
   Tests: `src/server/recordRights.test.ts` ("should let Bob add notes stamped with his party and the time"),
   `src/server/sharing.test.ts` ("should tell the app who uses it").
