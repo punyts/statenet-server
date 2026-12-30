@@ -1,10 +1,13 @@
 import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { join } from 'node:path';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PreviewBrowser, UiToolDefinition } from '@punyts/statenet/stateui';
-import { callPages, connectionTools, HOOK_EVENTS_PER_MINUTE, MAX_HOOK_BYTES } from '@punyts/statenet/edge';
+import { SEED_OWNERS, seedDirOf } from '@punyts/statenet';
+import { callPages, connectionTools, fixedTemplates, HOOK_EVENTS_PER_MINUTE, MAX_HOOK_BYTES, templateOf } from '@punyts/statenet/edge';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
@@ -34,6 +37,12 @@ async function tool(tools: readonly UiToolDefinition[], name: string, args: Reco
 }
 
 const sign = (secret: string, body: string): string => `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
+
+/** The library's connection templates, the records of its seed (this server installs no seed owner: starter none) */
+function libraryTemplates(): ReturnType<typeof fixedTemplates> {
+    const part = JSON.parse(readFileSync(join(seedDirOf(SEED_OWNERS.library), 'data', 'universal.connection.templates.json'), 'utf8')) as { data: { records: Record<string, unknown> } };
+    return fixedTemplates(Object.values(part.data.records).flatMap((record) => templateOf(record) ?? []));
+}
 
 describe('Hooks, headers, pages, person scope and templates of connections', () => {
     let test: TestDatabase;
@@ -171,7 +180,7 @@ describe('Hooks, headers, pages, person scope and templates of connections', () 
 
     it('should list templates to the agent and take one with its endpoints and hooks, never a secret', async () => {
         // Arrange
-        const agentTools = connectionTools(magnetic.connections, aliceId, aliceId, async () => true);
+        const agentTools = connectionTools(magnetic.connections, aliceId, aliceId, async () => true, { templates: libraryTemplates() });
 
         // Act
         const listed = await tool(agentTools, 'connection_templates', { query: 'issues' });

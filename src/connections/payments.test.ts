@@ -3,7 +3,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PreviewBrowser, UiToolDefinition } from '@punyts/statenet/stateui';
-import { CallLimits, CONNECTION_TEMPLATES, Connections, LeavePages, MemoryEdgeRecords, SecretBox, httpEffect, stripeSignatureOf } from '@punyts/statenet/edge';
+import { CallLimits, Connections, LeavePages, MemoryEdgeRecords, SecretBox, fixedTemplates, httpEffect, stripeSignatureOf, templateOf } from '@punyts/statenet/edge';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startPgEdge } from '../backend.js';
@@ -14,8 +14,81 @@ const WORKSPACE = '00000000-0000-4000-8000-0000000000d1';
 const USER = '00000000-0000-4000-8000-0000000000d2';
 const LOCAL = { allowHttp: true, allowPrivate: true };
 const SECRET_KEY = 'a-test-secret-key-of-length';
-const stripe = CONNECTION_TEMPLATES.find((template) => template.name === 'stripe');
+/** Stripe as a template record: its signature scheme is data (timestamp-body, the t and v1 pairs), no adapter */
+const stripe = templateOf({
+    name: 'stripe',
+    title: 'Stripe',
+    summary: "Take a payment on Stripe's own checkout page, and hear when it is paid, failed or refunded",
+    purposes: ['take a card payment', 'checkout for an order', 'payments and refunds', 'sell tickets or bookings online'],
+    baseUrl: 'https://api.stripe.com',
+    auth: { kind: 'key', in: 'header', name: 'Authorization', prefix: 'Bearer ' },
+    leaveHosts: ['checkout.stripe.com'],
+    endpoints: [
+        {
+            // A Checkout Session for one payment record: amount in the currency's minor unit (cents), payment the
+            // record's key, of the record it is for; the person comes back to a screen of the app either way
+            name: 'checkout',
+            method: 'POST',
+            path: '/v1/checkout/sessions',
+            bodyKind: 'form',
+            body: {
+                mode: 'payment',
+                'line_items[0][quantity]': '1',
+                'line_items[0][price_data][currency]': '{currency}',
+                'line_items[0][price_data][unit_amount]': '{amount}',
+                'line_items[0][price_data][product_data][name]': '{title}',
+                client_reference_id: '{payment}',
+                'metadata[payment]': '{payment}',
+                'metadata[for]': '{for}',
+                'payment_intent_data[metadata][payment]': '{payment}',
+                'payment_intent_data[metadata][for]': '{for}',
+                success_url: '{app.page}/screens/{back}',
+                cancel_url: '{app.page}/screens/{cancel}'
+            },
+            map: { providerId: '$.id' },
+            leave: 'url'
+        },
+        {
+            name: 'payment',
+            method: 'GET',
+            path: '/v1/checkout/sessions/{providerId}',
+            map: {
+                providerId: '$.id',
+                amount: '$.amount_total / 100',
+                currency: '$.currency',
+                state: "$.payment_status == 'paid' || $.payment_status == 'no_payment_required' ? 'paid' : ($.status == 'expired' ? 'failed' : 'pending')",
+                for: '$.metadata.for'
+            }
+        }
+    ],
+    hooks: [
+        {
+            // Each event of a payment the app started merges into its payment record, by the record's key, only
+            // when it moves the state forward (pending, then paid or failed, then refunded): Stripe sends events in
+            // any order and again, so a late or repeated one changes nothing, and paidAt stays the first
+            name: 'payments',
+            check: { kind: 'hmac', header: 'Stripe-Signature', algorithm: 'sha256', encoding: 'hex', signs: 'timestamp-body', pairs: { timestamp: 't', signature: 'v1' } },
+            deliver: {
+                kind: 'dataset',
+                dataset: 'payments',
+                when: "$.data.object.metadata.payment != null && includes(['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed', 'checkout.session.expired', 'charge.refunded'], $.type) && ($.type != 'charge.refunded' || $.data.object.amount_refunded == $.data.object.amount)",
+                key: '$.data.object.metadata.payment',
+                forward: { field: 'state', rank: { pending: 0, paid: 1, failed: 1, refunded: 2 } },
+                map: {
+                    state: "$.type == 'charge.refunded' ? 'refunded' : ($.type == 'checkout.session.async_payment_failed' || $.type == 'checkout.session.expired' ? 'failed' : ($.data.object.payment_status == 'paid' ? 'paid' : 'pending'))",
+                    providerId: "$.type == 'charge.refunded' ? null : $.data.object.id",
+                    amount: "$.type == 'charge.refunded' ? null : $.data.object.amount_total / 100",
+                    currency: '$.data.object.currency',
+                    for: '$.data.object.metadata.for',
+                    paidAt: "$.type != 'charge.refunded' && $.data.object.payment_status == 'paid' ? now() : null"
+                }
+            }
+        }
+    ],
+    secret: "A restricted key of your Stripe account (dashboard.stripe.com, Developers, API keys) that may write Checkout Sessions; a test key (rk_test_ or sk_test_) until you go live. Then add a webhook endpoint at the payments hook's address, with the events checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired and charge.refunded, and give the hook its signing secret (whsec_)"
+});
 if (stripe === undefined) throw new Error('no stripe template');
+const templates = fixedTemplates([stripe]);
 
 const silent = { info: () => undefined };
 const noClient: PreviewBrowser = {
@@ -73,7 +146,7 @@ describe('Payments through the Stripe template', () => {
         const made = await connections.create(WORKSPACE, USER, { name: 'stripe', baseUrl: apiUrl, auth: stripe.auth, template: 'stripe' });
         await connections.setSecret(made.id, 'key', 'sk_test_123');
         for (const endpoint of stripe.endpoints ?? []) await connections.setEndpoint(made.id, endpoint);
-        const leave = new LeavePages(box);
+        const leave = new LeavePages(box, templates);
         const effect = httpEffect({ connections, workspaceId: WORKSPACE, appId: 'shop', limits: new CallLimits(), report: () => undefined, guard: LOCAL, page: 'https://magnetic.test/apps/shop', leave });
         const params = { payment: 'p1', for: 'orders.o7', amount: 1250, currency: 'eur', title: 'Tea', back: 'paid', cancel: 'bag', 'app.page': 'https://evil.example' };
 
@@ -181,7 +254,7 @@ describe('Payments through the Stripe template', () => {
 
         it("should send a person from a leave path to the provider's page", async () => {
             // Arrange
-            const path = new LeavePages(new SecretBox(SECRET_KEY)).pathFor('https://checkout.stripe.com/c/pay/cs_1', { name: 'stripe', template: 'stripe' });
+            const path = await new LeavePages(new SecretBox(SECRET_KEY), templates).pathFor('https://checkout.stripe.com/c/pay/cs_1', { name: 'stripe', template: 'stripe' });
 
             // Act
             const left = await fetch(`${magnetic.origin}${path}`, { redirect: 'manual' });

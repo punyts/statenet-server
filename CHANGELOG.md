@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Connection tests read templates as data.** `src/connections/payments.test.ts` carries Stripe as a template record whose
+  hook check is the signature scheme as data (`timestamp-body`, the `t` and `v1` pairs), no adapter, until the library
+  holds it; `hooks.test.ts` takes the library seed's `universal.connection.templates` records (`fixedTemplates`). Both
+  pass the template source to `LeavePages` and `connectionTools`.
 - **Tests for stamping merges and part store writes, and family readers.** `recordRights.test.ts` checks that a merge
   from Bob's session keeps the other records and stamps the new one, that `ui_data_write` cannot change a stamp, and
   that a readers dataset people may write admits nobody.
