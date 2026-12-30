@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **The byte collection reads the workspace's namespaces 32 at a time.** Fix: `states` read every namespace from the record one after another, so a sweep of an org of 30,000 parts took about 12 minutes, and a server or a host task that stopped waited for it. Covered by `src/storage/workspace/workspaceStorage.test.ts`.
 - **The library's communication templates over HTTP.** `src/connections/communication.test.ts` takes gmail, jmap,
   deepgram and elevenlabs with their endpoints and hooks, stores a Twilio-signed inbound text by its MessageSid with
   the TwiML reply `<Response/>` while refusing a forged one, and answers a Twilio call with TwiML that plays a media

@@ -10,6 +10,9 @@ import { PgUiErrorLog } from './PgUiErrorLog.js';
 import { lockKey, workspaceDb } from './WorkspaceDb.js';
 import type { WorkspaceDb } from './WorkspaceDb.js';
 
+/** How many namespaces the byte collection reads from the record at once */
+const STATE_READS = 32;
+
 export interface PgWorkspaceStorageOptions {
     /**
      * Where the workspace's namespaces are saved: its parts, the part index, its datasets and every person's instances
@@ -82,11 +85,16 @@ export function pgWorkspaceStorage(db: Database, workspaceId: string, options: P
                     }),
                     { workspaceIds: [workspaceId] }
                 );
+                // read STATE_READS at a time: one at a time, an org of 30,000 parts took 12 minutes from the record
                 const namespaces: unknown[] = [];
-                for (const address of addresses) {
-                    const stored = await options.record.load(address);
-                    if (stored !== undefined) namespaces.push(stored);
-                }
+                let next = 0;
+                const reader = async (): Promise<void> => {
+                    while (next < addresses.length) {
+                        const stored = await options.record.load(addresses[next++] as string);
+                        if (stored !== undefined) namespaces.push(stored);
+                    }
+                };
+                await Promise.all(Array.from({ length: STATE_READS }, reader));
                 for (const row of released) namespaces.push(row.body ?? (await readRecordJson(options.objectStore, releaseKey(workspaceId, row.kind, row.id, row.version))));
                 return namespaces;
             }
