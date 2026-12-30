@@ -79,7 +79,7 @@ describe('The change log of a dataset (docs/design/stateui-hard-ip-gaps.md, G8)'
 
     beforeAll(async () => {
         database = await edgeTestDatabase();
-        const report = (message: string, fields?: Record<string, unknown>): void => {
+        const report = (message: string, fields?: unknown): void => {
             reported.push(`${message} ${JSON.stringify(fields ?? {})}`);
         };
         magnetic = await startTestEdge({ systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: report }, devUsers: ['alice', 'bob'], starter: 'none', browser: noClient, secretKey: 'a test secret key of some length' });
