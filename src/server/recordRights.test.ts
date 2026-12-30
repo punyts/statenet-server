@@ -62,7 +62,7 @@ describe('Record and field rights of people using your apps (docs/design/statene
     const address = (dataset = 'menu'): string => `${magnetic.owners.of(aliceId)}/data/${dataset}`;
 
     /** Bob's changes through his bound access, as his binding would send them: the result of each */
-    const bobChanges = async (changes: ReadonlyArray<{ path: string; op: 'set' | 'delete'; value?: unknown }>, dataset = 'menu'): Promise<Array<string | undefined>> => {
+    const bobChanges = async (changes: ReadonlyArray<{ path: string; op: 'set' | 'delete' | 'merge'; value?: unknown }>, dataset = 'menu'): Promise<Array<string | undefined>> => {
         const access = await grants.boundAccess(bobId, aliceId, dataset);
         const authority = await magnetic.namespaceAt(address(dataset));
         if (authority === undefined) throw new Error('the dataset is not hosted');
@@ -200,5 +200,53 @@ describe('Record and field rights of people using your apps (docs/design/statene
         expect(hello).toMatchObject({ text: 'Hello again', author: party });
         expect(typeof hello['sent']).toBe('string');
         expect(party).toMatch(/^[0-9a-f-]{36}$/);
+    }, 30_000);
+
+    it('should stamp the records a merge adds without dropping the others, and refuse a write of the part store that changes a stamp', async () => {
+        // Arrange
+        const tools = magnetic.toolsOf(await magnetic.workspaces.get(aliceId));
+        await tool(tools, 'ui_model_write', {
+            model: 'memo',
+            operations: [
+                { op: 'set', field: 'text', type: 'string', required: true },
+                { op: 'set', field: 'author', type: 'string', stamp: 'actor' },
+                { op: 'set', field: 'sent', type: 'dateTime', stamp: 'now' }
+            ]
+        });
+        await tool(tools, 'ui_data_write', { dataset: 'memos', model: 'memo', operations: [{ op: 'set', path: 'first', value: { text: 'Hi' } }] });
+        await page('/settings/data', alice, { w: aliceId, do: 'setting', dataset: 'memos', rights: 'add', days: '7' });
+        const party = await grants.memberParty(aliceId, bobId);
+        const authority = await magnetic.namespaceAt(address('memos'));
+        const first = authority?.get('$.data.records.first') as Record<string, unknown>;
+
+        // Act
+        const merged = await bobChanges([{ path: '$.data.records', op: 'merge', value: { hey: { text: 'Hey' } } }], 'memos');
+        const rewrite = await tools.find((candidate) => candidate.name === 'ui_data_write')?.run({ dataset: 'memos', operations: [{ op: 'set', path: 'hey.author', value: 'someone else' }] } as never);
+
+        // Assert
+        expect(merged).toEqual(['adjusted']);
+        expect(typeof first['sent']).toBe('string');
+        expect(authority?.get('$.data.records.first')).toEqual(first);
+        expect(authority?.get('$.data.records.hey')).toMatchObject({ text: 'Hey', author: party });
+        expect(rewrite?.isError).toBe(true);
+        expect(authority?.get('$.data.records.hey.author')).toBe(party);
+    }, 30_000);
+
+    it("should admit nobody to a family's members by a readers dataset people may write, and Bob by his party otherwise", async () => {
+        // Arrange
+        const tools = magnetic.toolsOf(await magnetic.workspaces.get(aliceId));
+        await tool(tools, 'ui_data_write', { dataset: 'rooms', model: 'item', operations: [{ op: 'set', path: 'ra', value: { name: 'Ours' } }] });
+        const access = grants.datasetAccessFor(aliceId);
+        const party = await grants.memberParty(aliceId, bobId);
+
+        // Act
+        await page('/settings/data', alice, { w: aliceId, do: 'setting', dataset: 'rooms', rights: 'write', days: '7' });
+        const writable = await access.familyReader(bobId, 'rooms');
+        await page('/settings/data', alice, { w: aliceId, do: 'setting', dataset: 'rooms', rights: 'read', days: '7' });
+        const readable = await access.familyReader(bobId, 'rooms');
+
+        // Assert
+        expect(writable).toBeUndefined();
+        expect(readable).toEqual({ party });
     }, 30_000);
 });

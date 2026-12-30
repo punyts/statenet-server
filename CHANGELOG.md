@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **Tests for stamping merges and part store writes, and family readers.** `recordRights.test.ts` checks that a merge
+  from Bob's session keeps the other records and stamps the new one, that `ui_data_write` cannot change a stamp, and
+  that a readers dataset people may write admits nobody.
 - **Fix: datasets' change logs credit an agent's change to its person and record the log's stop.** Test:
   `src/server/dataChanges.test.ts`.
 - **Hook tests: a request sent again and a flood of unsigned requests.** A request sent twice is answered `again` and delivered once; a signed request is taken after more unsigned ones than the hook's minute allows. Test: `src/connections/hooks.test.ts`.
