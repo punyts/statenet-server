@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **A Data page setting with an empty change log and retention.** `src/server/dataChanges.test.ts` saves one and checks the retention is kept.
 - **A host task does not sweep bytes.** `startPgEdge` takes `byteSweeps: false`, which the host task passes, so a load into a large org no longer reads all its namespaces after every batch; the servers sweep. Covered by statenet's `ByteCollection.test.ts`.
 - **The byte collection reads the workspace's namespaces 32 at a time.** Fix: `states` read every namespace from the record one after another, so a sweep of an org of 30,000 parts took about 12 minutes, and a server or a host task that stopped waited for it. Covered by `src/storage/workspace/workspaceStorage.test.ts`.
 - **The library's communication templates over HTTP.** `src/connections/communication.test.ts` takes gmail, jmap,

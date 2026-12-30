@@ -181,4 +181,16 @@ describe('The change log of a dataset (docs/design/stateui-hard-ip-gaps.md, G8)'
         expect(await log.read(aliceId, { dataset: 'patients', key: 'ann', limit: 10 })).toHaveLength(3);
         await vi.waitFor(async () => expect((await log.read(aliceId, { dataset: 'patients', key: '', limit: 10 })).map((entry) => entry.kind)).toEqual(['stopped', 'started']));
     }, 30_000);
+
+    it('should save a setting whose log and retention the page leaves empty, keeping them as they were', async () => {
+        // Arrange
+        const before = await log.retention(aliceId);
+
+        // Act
+        const answer = await post({ w: aliceId, do: 'setting', dataset: 'patients', rights: 'request', days: '7', audit: '', retention: '' });
+
+        // Assert
+        expect(answer.next).toContain('done=settingSaved');
+        expect(await log.retention(aliceId)).toBe(before);
+    }, 30_000);
 });
