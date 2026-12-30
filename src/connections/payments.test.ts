@@ -51,7 +51,7 @@ beforeAll(async () => {
         request.on('end', () => {
             seen.push({ method: request.method ?? '', url: request.url ?? '', authorization: request.headers.authorization as string, body });
             if (request.url === '/v1/checkout/sessions') {
-                response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ id: 'cs_1', object: 'checkout.session', url: 'https://127.0.0.1/c/pay/cs_1', payment_status: 'unpaid' }));
+                response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ id: 'cs_1', object: 'checkout.session', url: 'https://checkout.stripe.com/c/pay/cs_1', payment_status: 'unpaid' }));
                 return;
             }
             response.writeHead(404, { 'Content-Type': 'application/json' }).end('{}');
@@ -70,7 +70,7 @@ describe('Payments through the Stripe template', () => {
         // Arrange
         const box = new SecretBox(SECRET_KEY);
         const connections = new Connections(new MemoryEdgeRecords(), box, LOCAL);
-        const made = await connections.create(WORKSPACE, USER, { name: 'stripe', baseUrl: apiUrl, auth: stripe.auth });
+        const made = await connections.create(WORKSPACE, USER, { name: 'stripe', baseUrl: apiUrl, auth: stripe.auth, template: 'stripe' });
         await connections.setSecret(made.id, 'key', 'sk_test_123');
         for (const endpoint of stripe.endpoints ?? []) await connections.setEndpoint(made.id, endpoint);
         const leave = new LeavePages(box);
@@ -141,7 +141,7 @@ describe('Payments through the Stripe template', () => {
             await test.drop();
         });
 
-        it('should merge a Stripe-signed completed checkout into the payment record of its key', async () => {
+        it('should merge a Stripe-signed completed checkout into the payment record of its key, and no late or repeated event after it', async () => {
             // Arrange
             const made = await magnetic.connections.create(aliceId, aliceId, { name: 'stripe', baseUrl: 'https://api.stripe.com', auth: stripe.auth });
             const input = stripe.hooks?.find((hook) => hook.name === 'payments');
@@ -149,7 +149,12 @@ describe('Payments through the Stripe template', () => {
             const hook = await magnetic.connections.setHook(made.id, input);
             await magnetic.connections.setHookSecret(made.id, hook.id, 'whsec_test');
             const body = JSON.stringify({ id: 'evt_1', type: 'checkout.session.completed', data: { object: { id: 'cs_1', amount_total: 1250, currency: 'eur', payment_status: 'paid', metadata: { payment: 'p1', for: 'orders.o7' } } } });
-            const post = (signature: string) => fetch(`${magnetic.origin}/hooks/${hook.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': signature }, body });
+            const post = (signature: string, sent = body) => fetch(`${magnetic.origin}/hooks/${hook.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': signature }, body: sent });
+            const late = JSON.stringify({ id: 'evt_0', type: 'checkout.session.completed', data: { object: { id: 'cs_1', amount_total: 1250, currency: 'eur', payment_status: 'unpaid', metadata: { payment: 'p1', for: 'orders.o7' } } } });
+            const read = async (): Promise<Record<string, unknown>> => {
+                const found = (await tool(tools, 'ui_data_query', { dataset: 'payments' })) as { records?: { key: string; record: Record<string, unknown> }[] };
+                return found.records?.find((each) => each.key === 'p1')?.record ?? {};
+            };
 
             // Act
             const forged = await post(stripeSignatureOf(body, 'whsec_other'));
@@ -157,20 +162,26 @@ describe('Payments through the Stripe template', () => {
             let record: Record<string, unknown> = {};
             for (let tries = 0; tries < 50 && record['state'] !== 'paid'; tries++) {
                 await new Promise((resolve) => setTimeout(resolve, 100));
-                const found = (await tool(tools, 'ui_data_query', { dataset: 'payments' })) as { records?: { key: string; record: Record<string, unknown> }[] };
-                record = found.records?.find((each) => each.key === 'p1')?.record ?? {};
+                record = await read();
             }
+            const lateAnswer = await post(stripeSignatureOf(late, 'whsec_test'), late);
+            const repeated = await post(stripeSignatureOf(body, 'whsec_test'));
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            const after = await read();
 
             // Assert
             expect(forged.status).toBe(401);
             expect(answer.status).toBe(200);
             expect(record).toMatchObject({ title: 'Tea', amount: 12.5, currency: 'eur', state: 'paid', providerId: 'cs_1', for: 'orders.o7' });
             expect(typeof record['paidAt']).toBe('string');
+            expect(lateAnswer.status).toBe(200);
+            expect(repeated.status).toBe(200);
+            expect(after).toMatchObject({ state: 'paid', paidAt: record['paidAt'] });
         });
 
         it("should send a person from a leave path to the provider's page", async () => {
             // Arrange
-            const path = new LeavePages(new SecretBox(SECRET_KEY)).pathFor('https://checkout.stripe.com/c/pay/cs_1', { name: 'stripe', baseUrl: 'https://api.stripe.com' });
+            const path = new LeavePages(new SecretBox(SECRET_KEY)).pathFor('https://checkout.stripe.com/c/pay/cs_1', { name: 'stripe', template: 'stripe' });
 
             // Act
             const left = await fetch(`${magnetic.origin}${path}`, { redirect: 'manual' });
