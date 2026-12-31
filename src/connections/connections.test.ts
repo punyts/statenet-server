@@ -3,8 +3,8 @@ import type { IncomingMessage, Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Connections, MemoryEdgeRecords, SecretBox } from '@punyts/statenet/edge';
-import { CallRefused, checkUrl, guardedCall, isBlockedAddress } from '@punyts/statenet/edge';
-import { CallLimits, httpEffect, urlOf } from '@punyts/statenet/edge';
+import { CallLimits, CallRefused, checkUrl, isBlockedAddress, refuseRedirect, urlOf } from '@punyts/stateui-app/core';
+import { httpEffect, pinnedTransport } from '@punyts/statenet/edge';
 import { connectionFacts } from '@punyts/statenet/edge';
 
 const WORKSPACE = '00000000-0000-4000-8000-0000000000c1';
@@ -63,12 +63,12 @@ describe('The guard on outgoing calls', () => {
     });
 
     it('should refuse a name that resolves to a blocked address when the call is made', async () => {
-        await expect(guardedCall('https://localtest.me/', { method: 'GET' })).rejects.toThrow(/not on the public internet|failed/);
+        await expect(pinnedTransport().send({ method: 'GET', url: 'https://localtest.me/' })).rejects.toThrow(/not on the public internet|failed/);
     });
 
     it('should follow no redirect, and stop an answer over 1 MB', async () => {
-        await expect(guardedCall(`${apiUrl}/moved`, { method: 'GET' }, LOCAL)).rejects.toThrow(/redirect/);
-        await expect(guardedCall(`${apiUrl}/big`, { method: 'GET' }, LOCAL)).rejects.toThrow(/larger than 1 MB/);
+        await expect(pinnedTransport(LOCAL).send({ method: 'GET', url: `${apiUrl}/moved` }).then(refuseRedirect)).rejects.toThrow(/redirect/);
+        await expect(pinnedTransport(LOCAL).send({ method: 'GET', url: `${apiUrl}/big` })).rejects.toThrow(/larger than 1 MB/);
     });
 });
 

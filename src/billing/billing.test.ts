@@ -9,6 +9,7 @@ import { TEST_SYSTEM_SEED } from '../testing/product.js';
 import { LIBRARY_OWNER_ID, PART_KEYS, partState, starterId } from '@punyts/statenet/stateui';
 import { partHash } from '@punyts/stateui-app/core';
 import type { JsonObject as LibraryJsonObject } from '@punyts/stateui-app/core';
+import type { HttpTransport } from '@punyts/stateui-app/core';
 
 const silent = { info: () => undefined };
 const noClient: PreviewBrowser = {
@@ -61,9 +62,11 @@ describe("Buying agent use for one's own apps", () => {
     let alice: { id: string; cookie: string };
     const asked: URLSearchParams[] = [];
 
-    const fakeStripe: typeof fetch = async (_url, init) => {
-        asked.push(new URLSearchParams(String(init?.body ?? '')));
-        return new Response(JSON.stringify({ id: `cs_test_${asked.length}`, url: `https://checkout.stripe.com/c/pay/cs_test_${asked.length}` }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const fakeStripe: HttpTransport = {
+        send: async (call) => {
+            asked.push(new URLSearchParams(String(call.body ?? '')));
+            return { status: 200, contentType: 'application/json', headers: {}, body: JSON.stringify({ id: `cs_test_${asked.length}`, url: `https://checkout.stripe.com/c/pay/cs_test_${asked.length}` }) };
+        }
     };
 
     /** What the Agent use app is given: its data by state path */
@@ -88,7 +91,7 @@ describe("Buying agent use for one's own apps", () => {
             starter: 'none',
             browser: noClient,
             agent: { budgets: { dailyPerUser: 1, monthly: 100 } },
-            payments: { stripe: { secretKey: 'sk_test_unit', webhookSecret: WEBHOOK_SECRET, fetch: fakeStripe } }
+            payments: { stripe: { secretKey: 'sk_test_unit', webhookSecret: WEBHOOK_SECRET, transport: fakeStripe } }
         });
         // the amounts to buy are a setting
         await magnetic.settings.save({ ...magnetic.settings.record, topUps: '10, 25' });
@@ -184,9 +187,11 @@ describe('Buying and leasing a pack', () => {
     const SOLD = { title: 'People, sold', summary: 'The people an owner deals with', sources: ['Ours'], parts: { models: ['common.shop.person'] }, terms: { licence: 'sale', price: { amount: 900, currency: 'EUR' } } };
     const LEASED = { title: 'People, leased', summary: 'The people an owner deals with', sources: ['Ours'], parts: { models: ['common.shop.person'] }, terms: { licence: 'lease', price: { amount: 300, currency: 'USD', period: 'year' } } };
 
-    const fakeStripe: typeof fetch = async (_url, init) => {
-        asked.push(new URLSearchParams(String(init?.body ?? '')));
-        return new Response(JSON.stringify({ id: `cs_pack_${asked.length}`, url: `https://checkout.stripe.com/c/pay/cs_pack_${asked.length}` }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const fakeStripe: HttpTransport = {
+        send: async (call) => {
+            asked.push(new URLSearchParams(String(call.body ?? '')));
+            return { status: 200, contentType: 'application/json', headers: {}, body: JSON.stringify({ id: `cs_pack_${asked.length}`, url: `https://checkout.stripe.com/c/pay/cs_pack_${asked.length}` }) };
+        }
     };
     const released = (kind: 'models' | 'bundles', name: string, body: Record<string, unknown>) => ({
         path: `${PART_KEYS[kind]}/${name}`,
@@ -212,7 +217,7 @@ describe('Buying and leasing a pack', () => {
             devUsers: ['alice'],
             starter: 'none',
             browser: noClient,
-            payments: { stripe: { secretKey: 'sk_test_unit', webhookSecret: WEBHOOK_SECRET, fetch: fakeStripe } }
+            payments: { stripe: { secretKey: 'sk_test_unit', webhookSecret: WEBHOOK_SECRET, transport: fakeStripe } }
         });
         const signedIn = await fetch(`${magnetic.origin}/signin/dev`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'user=alice', redirect: 'manual' });
         const cookie = (signedIn.headers.get('set-cookie') ?? '').split(';')[0] as string;
