@@ -98,6 +98,7 @@ describe('SAML sign-in per org', () => {
             starter: 'none',
             browser: noClient,
             allowHttpProviders: true,
+            connectionGuard: { allowHttp: true, allowPrivate: true },
             providers: [{ name: 'mock', label: 'Sign in with Mock', issuer: publicProvider.issuer, clientId: publicProvider.clientId, clientSecret: publicProvider.clientSecret }],
             secretKey: 'a test secret key of some length',
             resolveTxt: async (name) => dns.get(name) ?? []

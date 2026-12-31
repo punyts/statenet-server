@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- **The hard IP scan is stricter.** `src/hardipGuarantees.test.ts` exempts only the http transports' files, matches
+  `fetch` as an identifier (`window.fetch`, aliases, `fetch.call`), also flags `XMLHttpRequest`, `new WebSocket(` and
+  `node:net`/`node:tls` client sockets, scans stateui-mcp, statenet-pg and stateui-pg, and lists each exception by file
+  and kind with a reason; an entry no longer needed fails it.
+- **The relay's binding over HTTP.** `src/connections/appCalls.test.ts` checks the relay answers an endpoint the app's
+  client-lane logic names, refuses another with `SUI-HTTP-UNBOUND` and relays no `mail`.
+- **SAML metadata gets the connection guard.** `OrgSaml` is made with `context.connectionGuard`;
+  `src/server/saml.test.ts` runs with a guard that reaches loopback.
 - **The connection tests match refusals by catalog code.** `src/connections/connections.test.ts` checks the code,
   the value-free message and the API's `status` of the edge's refusals instead of their old text.
 - **The health check and the sealed sign-in cookie over HTTP.** `src/server/publicOrigins.test.ts` checks `/healthz` answers at a private address on both origins while other paths are refused; `src/server/providerSignIn.test.ts` checks the sign-in cookie is sealed.

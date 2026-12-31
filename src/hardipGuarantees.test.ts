@@ -5,8 +5,10 @@ import { describe, expect, it } from 'vitest';
 
 /*
  * Source-level enforcement of the hard IP rule that library code reaches the network only through a primitive's
- * adapter (docs/design/stateui-hard-ip-catalog.md): outside the adapter folders (`hardip/`), tests and test helpers,
- * nothing calls `fetch` or makes a client of `node:http` or `node:https`. A provider's SDK is imported as a value, in
+ * adapter (docs/design/stateui-hard-ip-catalog.md): outside the transport files (`TRANSPORTS`), tests and test helpers,
+ * nothing names `fetch` (called, aliased, `window.fetch`, `fetch.call`) or `XMLHttpRequest`, makes a `WebSocket`, or
+ * makes a client of `node:http`, `node:https`, `node:net` or `node:tls`, unless `ALLOWED` names the file and the kind
+ * with a reason. A provider's SDK is imported as a value, in
  * any folder, only by a file that makes its client and gives every client it makes the http primitive's transport:
  * `fetch: transportFetch(…)` for the Claude API's, `requestHandler: transportHandler(…)` for AWS's. Comments, string
  * and template literals and regex literals are blanked before code is matched, so a browser script the edge serves as
@@ -15,19 +17,46 @@ import { describe, expect, it } from 'vitest';
 
 const WORKSPACE = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
 /** The libraries scanned, by their source folders */
-const SOURCES = ['statenet/src', 'statenet-server/src', 'stateui-app/src', 'magnetic-agent/src'];
+const SOURCES = ['statenet/src', 'statenet-server/src', 'stateui-app/src', 'magnetic-agent/src', 'stateui-mcp/src', 'statenet-pg/src', 'stateui-pg/src'];
+/** The transports of the http primitive: the only files that reach the network themselves */
+const TRANSPORTS = new Set([
+    'statenet/src/edge/hardip/http/transport.ts',
+    'statenet/src/edge/hardip/http/fetch.ts',
+    'statenet/src/edge/hardip/http/sdkHandler.ts',
+    'stateui-app/src/dom/hardip/http/fetchTransport.ts'
+]);
 /** The SDKs and HTTP clients of providers: imported only where every client made is given the transport */
 const SDKS = /^(@anthropic-ai\/sdk(\/.*)?|stripe|openai|@aws-sdk\/.+|nodemailer|undici|node-fetch|axios|web-push|got|ky)$/;
 /** What a module of `node:http` or `node:https` makes a client with */
 const CLIENT_NAMES = new Set(['request', 'get', 'Agent', 'globalAgent']);
+/** What a module of `node:net` or `node:tls` makes a client socket with */
+const SOCKET_NAMES = new Set(['connect', 'createConnection', 'Socket', 'TLSSocket']);
+
+/** The kinds of network use the scan finds */
+type NetworkKind = 'fetch' | 'XMLHttpRequest' | 'WebSocket' | 'http client' | 'socket client';
 
 /**
- * Known `fetch` calls outside an adapter folder, each with the reason it stays: none may be added without one. An SDK
- * import is never allowed here: it passes only by giving its clients the transport
+ * Known network uses outside the transports, by file and kind, each with the reason it stays: none may be added
+ * without one, and an entry the file no longer needs fails the scan. An SDK import is never allowed here: it passes
+ * only by giving its clients the transport
  */
-const ALLOWED: Readonly<Record<string, string>> = {
-    // A live view's page reaching its own server (same origin, the person's cookies): the edge's own routes, not a provider
-    'statenet/src/stateui/browser/viewChannel.ts': 'browser view to its own server'
+const ALLOWED: Readonly<Record<string, Partial<Record<NetworkKind, string>>>> = {
+    // The statenet sync protocol between nodes: a mesh node's socket to its upstream, not a provider
+    'statenet/src/mesh/MeshUpstream.ts': { WebSocket: 'sync client of the mesh upstream' },
+    // The browser's sync client to its own edge (same origin): the edge's sync socket, not a provider
+    'statenet/src/stateui/browser/statenetChannel.ts': { WebSocket: 'browser sync client to its own edge' },
+    'statenet/src/stateui/browser/statenetView.ts': { WebSocket: 'browser sync client to its own edge' },
+    // A live view's page reaching its own server (same origin, the person's cookies): the edge's own routes and socket
+    'statenet/src/stateui/browser/viewChannel.ts': { fetch: 'browser view to its own server', XMLHttpRequest: 'browser view uploads to its own server', WebSocket: 'browser view sync to its own server' },
+    // A page's request adapter to its own edge (same origin, the person's cookies), which the browser's relay rides
+    'stateui-app/src/dom/hardip/relay.ts': { fetch: 'page to its own edge' },
+    // The MCP server's own processes on this machine: the shared server's health on loopback
+    'stateui-mcp/src/config/sharedServer.ts': { fetch: 'health check of the shared server on loopback' },
+    // The MCP server's client of the statenet node it builds for (the person's own server), not a provider
+    'stateui-mcp/src/infrastructure/statenet/NodeClient.ts': { 'http client': 'client of the statenet node and its sign-in' },
+    'stateui-mcp/src/infrastructure/statenet/StatenetLink.ts': { WebSocket: 'sync client of the statenet node' },
+    // The preview's development proxy to Vite on loopback
+    'stateui-mcp/src/infrastructure/view/viteViewPlugin.ts': { 'http client': 'proxy to the Vite dev server on loopback' }
 };
 
 /** The option that gives a client of an SDK the transport, matched in the client's constructor arguments */
@@ -192,50 +221,80 @@ function importsOf(source: string): Array<{ readonly module: string; readonly na
     return found;
 }
 
-/** The library source files held to the rule, not tests or test helpers; `adapter` for those in an adapter folder (`hardip/`) */
-function sourceFiles(): Array<{ readonly path: string; readonly adapter: boolean }> {
-    const files: Array<{ readonly path: string; readonly adapter: boolean }> = [];
-    const walk = (folder: string, adapter: boolean): void => {
+/** The library source files held to the rule, not tests or test helpers */
+function sourceFiles(): string[] {
+    const files: string[] = [];
+    const walk = (folder: string): void => {
         for (const name of readdirSync(folder)) {
             const path = join(folder, name);
             if (statSync(path).isDirectory()) {
                 if (name === 'testing' || name === 'node_modules') continue;
-                walk(path, adapter || name === 'hardip');
-            } else if (name.endsWith('.ts') && !name.endsWith('.d.ts') && !name.endsWith('.test.ts')) files.push({ path, adapter });
+                walk(path);
+            } else if (name.endsWith('.ts') && !name.endsWith('.d.ts') && !name.endsWith('.test.ts')) files.push(path);
         }
     };
-    for (const source of SOURCES) walk(join(WORKSPACE, source), false);
+    for (const source of SOURCES) walk(join(WORKSPACE, source));
     return files;
 }
 
+/**
+ * The network uses of a file, by kind and line, from its code with strings and comments blanked: `fetch` named as an
+ * identifier or as a member of a global (`window.fetch`, `self.fetch`, `globalThis.fetch`; an object key `fetch:` and
+ * a member of another object are not), `XMLHttpRequest`, `new WebSocket(`, and a client of `node:http(s)` or a client
+ * socket of `node:net` or `node:tls`, imported by name or used through a namespace import
+ */
+function networkUses(code: string, imports: ReturnType<typeof importsOf>): Array<{ readonly kind: NetworkKind; readonly line: number }> {
+    const uses: Array<{ readonly kind: NetworkKind; readonly line: number }> = [];
+    code.split('\n').forEach((text, index) => {
+        const line = index + 1;
+        const bare = /(?<![\w$.])fetch(?![\w$])(?!\s*\??:(?!:))/.test(text);
+        const global = /(?<![\w$.])(?:window|self|globalThis|global|top|parent)\s*\??\.\s*fetch(?![\w$])/.test(text);
+        if (bare || global) uses.push({ kind: 'fetch', line });
+        if (/(?<![\w$])XMLHttpRequest(?![\w$])/.test(text)) uses.push({ kind: 'XMLHttpRequest', line });
+        if (/\bnew\s+(?:[\w$]+\.)*WebSocket\s*\(/.test(text)) uses.push({ kind: 'WebSocket', line });
+    });
+    for (const each of imports) {
+        const http = /^(node:)?https?$/.test(each.module);
+        const socket = /^(node:)?(net|tls)$/.test(each.module);
+        if (!http && !socket) continue;
+        const names = http ? CLIENT_NAMES : SOCKET_NAMES;
+        const kind: NetworkKind = http ? 'http client' : 'socket client';
+        const named = each.locals.some((local) => !local.whole && names.has(local.imported));
+        const throughWhole = each.locals.some((local) => local.whole && [...names].some((name) => code.includes(`${local.name}.${name}`)));
+        if (named || throughWhole || (each.locals.length === 0 && each.names.includes('*'))) uses.push({ kind, line: each.line });
+    }
+    return uses;
+}
+
 describe('Network calls go through the hard IP adapters', () => {
-    it('should find no fetch or http client outside an adapter folder, and no SDK client without the transport anywhere', () => {
+    it('should find no network use outside the transports but the allowed, and no SDK client without the transport anywhere', () => {
         // Arrange
         const files = sourceFiles();
         const violations: string[] = [];
+        const used = new Set<string>();
         let sdkFiles = 0;
 
         // Act
         for (const file of files) {
-            const name = relative(WORKSPACE, file.path).replace(/\\/g, '/');
-            const source = readFileSync(file.path, 'utf8');
+            const name = relative(WORKSPACE, file).replace(/\\/g, '/');
+            const source = readFileSync(file, 'utf8');
             const code = blankNonCode(source);
             const imports = importsOf(source.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ' ')));
             if (imports.some((each) => SDKS.test(each.module))) sdkFiles += 1;
             for (const problem of sdkProblems(code, imports)) violations.push(`${name}:${problem}`);
-            if (file.adapter || ALLOWED[name] !== undefined) continue;
-            code.split('\n').forEach((text, index) => {
-                if (/(^|[^.\w$])fetch\s*\(|globalThis\.fetch\b/.test(text)) violations.push(`${name}:${index + 1} fetch`);
-            });
-            for (const each of imports) {
-                if (/^(node:)?https?$/.test(each.module) && each.names.some((imported) => imported === '*' || CLIENT_NAMES.has(imported))) violations.push(`${name}:${each.line} ${each.module} client`);
+            if (TRANSPORTS.has(name)) continue;
+            for (const use of networkUses(code, imports)) {
+                if (ALLOWED[name]?.[use.kind] !== undefined) used.add(`${name} ${use.kind}`);
+                else violations.push(`${name}:${use.line} ${use.kind}`);
             }
         }
+        const stale = Object.entries(ALLOWED).flatMap(([name, kinds]) => Object.keys(kinds).map((kind) => `${name} ${kind}`)).filter((entry) => !used.has(entry));
 
         // Assert
         expect(files.length).toBeGreaterThan(100);
         expect(sdkFiles).toBeGreaterThanOrEqual(3);
         expect(violations).toEqual([]);
+        expect(stale).toEqual([]);
     });
 
     it('should refuse an SDK client made without the transport, and an SDK imported where no client is made', () => {
@@ -257,21 +316,28 @@ describe('Network calls go through the hard IP adapters', () => {
         expect(awsBare).toEqual(['1 @aws-sdk/client-sesv2 client without the transport']);
     });
 
-    it('should keep an allowed file only while it still has a reason to be allowed', () => {
+    it('should find fetch however it is named, XMLHttpRequest, WebSocket clients and socket clients, and not an object key', () => {
         // Arrange
-        const missing: string[] = [];
+        const check = (source: string): string[] => networkUses(blankNonCode(source), importsOf(source)).map((use) => `${use.line} ${use.kind}`);
 
         // Act
-        for (const name of Object.keys(ALLOWED)) {
-            try {
-                statSync(join(WORKSPACE, name));
-            } catch {
-                missing.push(name);
-            }
-        }
+        const found = check(
+            [
+                'const a = window.fetch;',
+                'const b = self.fetch(url);',
+                'const go = fetch;',
+                'fetch.call(undefined, url);',
+                'const x = new XMLHttpRequest();',
+                'const socket = new WebSocket(url);',
+                "import { connect } from 'node:tls';",
+                "import net from 'node:net'; net.createConnection(1);"
+            ].join('\n')
+        );
+        const quiet = check("const client = new Anthropic({ fetch: transportFetch(t) });\nconst fetchMetadata = 1;\nimport { isIP } from 'node:net';");
 
         // Assert
-        expect(missing).toEqual([]);
+        expect(found).toEqual(['1 fetch', '2 fetch', '3 fetch', '4 fetch', '5 XMLHttpRequest', '6 WebSocket', '6 socket client', '7 socket client']);
+        expect(quiet).toEqual([]);
     });
 
     it('should blank strings, templates and comments before matching a call', () => {

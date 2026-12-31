@@ -206,7 +206,7 @@ export function pgEdgeBackend(db: Database, options: PgEdgeBackendOptions): PgEd
                 // the datasets' change logs (G8)
                 dataChanges: new PgDataChangeLog(db),
                 sso: new OrgSso(records, orgs, context.box),
-                saml: new OrgSaml(records, orgs),
+                saml: new OrgSaml(records, orgs, context.connectionGuard),
                 samlSignIn: new SamlSignIn(records, context.origin),
                 scim: new OrgScim(records, orgs),
                 scimDirectory,

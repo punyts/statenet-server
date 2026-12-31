@@ -160,4 +160,30 @@ describe("An app's logic calling an outside API through a connection", () => {
         await tool(orgTools, 'ui_state_set', { app: 'org-board', path: '$.data.weather.request', value: { connection: 'weather', endpoint: 'today', params: { city: 'bergen' } } });
         await expect.poll(status, { timeout: 10_000 }).toMatchObject({ state: 'ready' });
     });
+
+    it("should relay a page's http call only for an endpoint its client-lane logic names, and relay no other primitive", async () => {
+        // Arrange: the weather connection of the first test, and an app whose browser logic calls its today endpoint
+        const created = await tool(tools, 'ui_app_create', { name: 'relay-board', data: { weather: { model: 'api-call', scope: 'person' } }, home: { component: 'panel' } });
+        await tool(tools, 'ui_logic_write', {
+            app: 'relay-board',
+            expectedRevision: created['revision'],
+            operations: [
+                { op: 'set', unit: 'effects.today', value: { request: '$.data.weather.request', run: '$.functions.host.http', runs: 'client', status: '$.data.weather.status', value: '$.data.weather.answer' } },
+                { op: 'set', unit: 'rules.ask', value: { when: { path: '$.data.weather.status' }, runs: 'client', do: [{ command: 'set', target: '$.data.weather.request', value: { connection: 'weather', endpoint: 'today' } }] } }
+            ]
+        });
+        const relay = (body: unknown): Promise<Response> => fetch(`${magnetic.origin}/apps/${encodeURIComponent(String(created['id']))}/hardip`, { method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+        // Act
+        const named = await relay({ primitive: 'http', request: { connection: 'weather', endpoint: 'today', params: { city: 'oslo' } } });
+        const unnamed = await relay({ primitive: 'http', request: { connection: 'weather', endpoint: 'tomorrow' } });
+        const mail = await relay({ primitive: 'mail', request: { to: ['a@example.com'] } });
+
+        // Assert
+        expect(named.status).toBe(200);
+        expect(await named.json()).toEqual({ value: { city: 'Oslo', today: 'snow' } });
+        expect(unnamed.status).toBe(400);
+        expect(await unnamed.json()).toMatchObject({ code: 'SUI-HTTP-UNBOUND' });
+        expect(mail.status).toBe(400);
+    });
 });
