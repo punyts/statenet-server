@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **The health check and the sealed sign-in cookie over HTTP.** `src/server/publicOrigins.test.ts` checks `/healthz` answers at a private address on both origins while other paths are refused; `src/server/providerSignIn.test.ts` checks the sign-in cookie is sealed.
 - **`vapid-keys` makes its keys with the crypto primitive.** The command awaits stateui-app's `generateVapidKeys(edgeCrypto())`, and `EDGE_VAPID_*` are checked with `vapidKeysProblem`. Test: `src/options.test.ts`.
 - **The hard IP guarantee allows an SDK only where its client gets the transport.** `src/hardipGuarantees.test.ts` no longer lists SDK files: in any folder, adapters included, a file that imports a provider SDK as a value must make a client of it, and every client it makes must be given `fetch: transportFetch(…)` (Claude API) or `requestHandler: transportHandler(…)` (AWS).
 - **A guarantee that network calls go through the hard IP adapters.** `src/hardipGuarantees.test.ts` scans statenet, statenet-server, stateui-app and magnetic-agent and fails on `fetch`, a `node:http`/`node:https` client or a provider SDK outside a `hardip/` adapter folder, tests and test helpers; the few known exceptions are listed with their reasons. The billing and connection tests use stateui-app's core and an `HttpTransport` stand-in for Stripe.

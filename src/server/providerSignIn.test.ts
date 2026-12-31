@@ -123,7 +123,7 @@ describe('Signing in with an OpenID Connect provider', () => {
         expect(query.get('state')).toMatch(/^[\w-]{20,}$/);
         expect(query.get('nonce')).toMatch(/^[\w-]{20,}$/);
         expect(query.get('code_challenge_method')).toBe('S256');
-        expect(started.cookie).toMatch(/^statenet_signin=[\w-]{43}$/);
+        expect(started.cookie).toMatch(/^statenet_signin=v1\.[\w-]+\.[\w-]+\.[\w-]+$/);
     });
 
     it('should sign the person in, make their user from the profile and go where they set out for', async () => {

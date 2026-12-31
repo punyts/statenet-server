@@ -72,6 +72,18 @@ describe('A server behind a proxy, at two public origins', () => {
         await Promise.all(databases.splice(0).map((test) => test.drop()));
     });
 
+    it('should answer the health check at a private address on both origins, where every other path is refused', async () => {
+        // Act
+        const pages = await getAs('10.0.1.5:4300', port, '/healthz');
+        const runtime = await getAs('10.0.1.5:4301', magnetic.runtimePort, '/healthz');
+        const other = await getAs('10.0.1.5:4300', port, '/signin');
+
+        // Assert
+        expect([pages.status, pages.body]).toEqual([200, 'ok']);
+        expect([runtime.status, runtime.body]).toEqual([200, 'ok']);
+        expect(other.status).toBe(403);
+    });
+
     it('should give a page the public runtime origin, and run its app in the page with no frame', async () => {
         // Act
         const page = await getAs('magnetic.example', port, '/signin');
