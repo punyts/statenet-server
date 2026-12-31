@@ -182,7 +182,7 @@ describe('Magnetic sharing', () => {
         expect((await get(`/apps/${appId}`, carol)).status).toBe(404);
     });
 
-    it('should tell the app who uses it: the owner and a guest of a use link, each with their own party in the workspace', async () => {
+    it('should tell the app who uses it: the owner and a guest of a use link, each with their own party in the workspace and their name', async () => {
         // Arrange
         const appId = await createApp('chat');
         const link = await share(appId, 'use');
