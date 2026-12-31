@@ -63,12 +63,12 @@ describe('The guard on outgoing calls', () => {
     });
 
     it('should refuse a name that resolves to a blocked address when the call is made', async () => {
-        await expect(pinnedTransport().send({ method: 'GET', url: 'https://localtest.me/' })).rejects.toThrow(/not on the public internet|failed/);
+        await expect(pinnedTransport().send({ method: 'GET', url: 'https://localtest.me/' })).rejects.toMatchObject({ code: expect.stringMatching(/^SUI-HTTP-(ADDRESS|FAILED)$/) });
     });
 
     it('should follow no redirect, and stop an answer over 1 MB', async () => {
-        await expect(pinnedTransport(LOCAL).send({ method: 'GET', url: `${apiUrl}/moved` }).then(refuseRedirect)).rejects.toThrow(/redirect/);
-        await expect(pinnedTransport(LOCAL).send({ method: 'GET', url: `${apiUrl}/big` })).rejects.toThrow(/larger than 1 MB/);
+        await expect(pinnedTransport(LOCAL).send({ method: 'GET', url: `${apiUrl}/moved` }).then(refuseRedirect)).rejects.toMatchObject({ code: 'SUI-HTTP-REDIRECT', status: expect.any(Number) });
+        await expect(pinnedTransport(LOCAL).send({ method: 'GET', url: `${apiUrl}/big` })).rejects.toMatchObject({ code: 'SUI-HTTP-SIZE', message: 'The answer is larger than 1 MB' });
     });
 });
 
@@ -146,11 +146,11 @@ describe('Connections and the http effect', () => {
         const weather = await connections.create(WORKSPACE, USER, { name: 'weather', baseUrl: apiUrl, auth: { kind: 'none' } });
         await connections.setEndpoint(weather.id, { name: 'forecast', method: 'GET', path: '/forecast/{city}' });
         const run = effect(new CallLimits(2));
-        await expect(run({ connection: 'nope', endpoint: 'forecast' }, { signal })).rejects.toThrow('There is no connection "nope".');
-        await expect(run({ connection: 'weather', endpoint: 'nope' }, { signal })).rejects.toThrow('has no endpoint "nope"');
-        await expect(run({ connection: 'weather', endpoint: 'forecast' }, { signal })).rejects.toThrow('The request has no param "city".');
-        await expect(run({ connection: 'weather', endpoint: 'forecast', params: { city: 'paris' } }, { signal })).rejects.toThrow('The API answered 404.');
-        await expect(run({ connection: 'weather', endpoint: 'forecast', params: { city: 'oslo' } }, { signal })).rejects.toThrow('calls this minute');
+        await expect(run({ connection: 'nope', endpoint: 'forecast' }, { signal })).rejects.toMatchObject({ code: 'SUI-HTTP-UNKNOWN', message: 'There is no connection "nope"' });
+        await expect(run({ connection: 'weather', endpoint: 'nope' }, { signal })).rejects.toMatchObject({ code: 'SUI-HTTP-UNKNOWN', message: 'There is no weather endpoint "nope"' });
+        await expect(run({ connection: 'weather', endpoint: 'forecast' }, { signal })).rejects.toMatchObject({ code: 'SUI-HTTP-PARAM', message: 'The request has no param "city"' });
+        await expect(run({ connection: 'weather', endpoint: 'forecast', params: { city: 'paris' } }, { signal })).rejects.toMatchObject({ code: 'SUI-HTTP-STATUS', status: 404 });
+        await expect(run({ connection: 'weather', endpoint: 'forecast', params: { city: 'oslo' } }, { signal })).rejects.toMatchObject({ code: 'SUI-RUN-RATE' });
     });
 
     it('should keep a call on its connection\'s host: a param cannot reach another host or path above', () => {

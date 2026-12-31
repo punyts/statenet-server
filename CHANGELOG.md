@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **The connection tests match refusals by catalog code.** `src/connections/connections.test.ts` checks the code,
+  the value-free message and the API's `status` of the edge's refusals instead of their old text.
 - **The health check and the sealed sign-in cookie over HTTP.** `src/server/publicOrigins.test.ts` checks `/healthz` answers at a private address on both origins while other paths are refused; `src/server/providerSignIn.test.ts` checks the sign-in cookie is sealed.
 - **`vapid-keys` makes its keys with the crypto primitive.** The command awaits stateui-app's `generateVapidKeys(edgeCrypto())`, and `EDGE_VAPID_*` are checked with `vapidKeysProblem`. Test: `src/options.test.ts`.
 - **The hard IP guarantee allows an SDK only where its client gets the transport.** `src/hardipGuarantees.test.ts` no longer lists SDK files: in any folder, adapters included, a file that imports a provider SDK as a value must make a client of it, and every client it makes must be given `fetch: transportFetch(…)` (Claude API) or `requestHandler: transportHandler(…)` (AWS).
