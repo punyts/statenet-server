@@ -1,6 +1,7 @@
 import { PgNoticeStore } from '@punyts/statenet-pg/edge';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
-import { generateVapidKeys } from '@punyts/statenet/edge';
+import { edgeCrypto } from '@punyts/statenet/edge';
+import { generateVapidKeys } from '@punyts/stateui-app/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { startTestEdge } from '../testing/edge.js';
@@ -31,7 +32,7 @@ describe('Notices (docs/design/stateui-hard-ip-gaps.md, G5)', () => {
         magnetic = await startTestEdge({
             systemSeed: TEST_SYSTEM_SEED, database: database.db, host: '127.0.0.1', port: 0, report: { info: () => undefined }, devUsers: ['alice', 'bob'], starter: 'none',
             secretKey: 'a test secret key of some length',
-            vapid: { ...generateVapidKeys(), subject: 'mailto:ops@example.test' }
+            vapid: { ...(await generateVapidKeys(edgeCrypto())), subject: 'mailto:ops@example.test' }
         });
         store = new PgNoticeStore(database.db);
         alice = await signIn('alice');

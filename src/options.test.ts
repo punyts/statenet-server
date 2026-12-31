@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { generateVapidKeys } from '@punyts/statenet/edge';
+import { edgeCrypto } from '@punyts/statenet/edge';
+import { generateVapidKeys } from '@punyts/stateui-app/core';
 import { join } from 'node:path';
 import { parseOptions, UsageError } from './options.js';
 
@@ -97,9 +98,9 @@ describe('parseOptions', () => {
         expect(() => parseOptions([], { EDGE_MAIL_FROM: 'hello@example.com' })).toThrow('EDGE_MAIL_SERVICE');
     });
 
-    it('should take the VAPID keys of push notifications all together, and refuse a part or a key that is not P-256', () => {
+    it('should take the VAPID keys of push notifications all together, and refuse a part or a key that is not P-256', async () => {
         // Arrange
-        const keys = generateVapidKeys();
+        const keys = await generateVapidKeys(edgeCrypto());
         const env = { EDGE_VAPID_PUBLIC_KEY: keys.publicKey, EDGE_VAPID_PRIVATE_KEY: keys.privateKey, EDGE_VAPID_SUBJECT: 'mailto:ops@example.com' };
 
         // Act

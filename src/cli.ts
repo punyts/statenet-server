@@ -3,7 +3,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { CHAT_SOURCE, localSecretKey, localTls, seedSettings, type ServerOrg } from '@punyts/statenet/edge';
 import { ServerMail, sesDelivery } from '@punyts/statenet/edge';
-import { generateVapidKeys } from '@punyts/statenet/edge';
+import { edgeCrypto } from '@punyts/statenet/edge';
+import { generateVapidKeys } from '@punyts/stateui-app/core';
 import { join, resolve } from 'node:path';
 import { generateKeyPair } from '@punyts/statenet';
 import { SecretBox } from '@punyts/statenet/edge';
@@ -77,7 +78,7 @@ async function main(): Promise<void> {
         return;
     }
     if (options.command === 'vapid-keys') {
-        const keys = generateVapidKeys();
+        const keys = await generateVapidKeys(edgeCrypto());
         process.stdout.write(`EDGE_VAPID_PUBLIC_KEY=${keys.publicKey}\nEDGE_VAPID_PRIVATE_KEY=${keys.privateKey}\n`);
         return;
     }

@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { AGENT_WEB_MODES } from '@punyts/statenet/edge';
 import type { AgentWeb } from '@punyts/statenet/edge';
 import { parseCategories } from '@punyts/statenet/edge';
-import { vapidSigningKey } from '@punyts/statenet/edge';
-import type { VapidKeys } from '@punyts/statenet/edge';
+import { vapidKeysProblem } from '@punyts/stateui-app/core';
+import type { VapidKeys } from '@punyts/stateui-app/core';
 
 export interface CliOptions {
     /** The command: run the server (default), apply the migrations, or another below */
@@ -435,11 +435,8 @@ function parseVapid(env: Readonly<Record<string, string | undefined>>): VapidKey
     if (publicKey === undefined && privateKey === undefined && subject === undefined) return undefined;
     if (publicKey === undefined || privateKey === undefined || subject === undefined) throw new UsageError('EDGE_VAPID_PUBLIC_KEY, EDGE_VAPID_PRIVATE_KEY and EDGE_VAPID_SUBJECT go together');
     const keys = { publicKey, privateKey, subject };
-    try {
-        vapidSigningKey(keys);
-    } catch (error) {
-        throw new UsageError(`Invalid VAPID keys: ${error instanceof Error ? error.message : String(error)}`);
-    }
+    const problem = vapidKeysProblem(keys);
+    if (problem !== undefined) throw new UsageError(`Invalid VAPID keys: ${problem}`);
     return keys;
 }
 
