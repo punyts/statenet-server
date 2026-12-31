@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **`--seeds off` (`EDGE_SEEDS`) starts a server without installing the seed owners' seeds.** For servers far from the database, which read what the near ones installed: offering every seed release one round trip at a time took a us-west-2 edge most of an hour against us-east-2. Default on. Test: `src/options.test.ts`.
 - **The hard IP scan is stricter.** `src/hardipGuarantees.test.ts` exempts only the http transports' files, matches
   `fetch` as an identifier (`window.fetch`, aliases, `fetch.call`), also flags `XMLHttpRequest`, `new WebSocket(` and
   `node:net`/`node:tls` client sockets, scans stateui-mcp, statenet-pg and stateui-pg, and lists each exception by file

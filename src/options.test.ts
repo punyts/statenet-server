@@ -177,6 +177,14 @@ describe('parseOptions', () => {
         expect(() => parseOptions(['--agent-browser', 'maybe'], {})).toThrow('Invalid agent browser');
     });
 
+    it('should install the seeds by default, and not when turned off by flag or environment', () => {
+        // Arrange, Act, Assert
+        expect(parseOptions([], {}).seeds).toBe(true);
+        expect(parseOptions(['--seeds', 'off'], {}).seeds).toBe(false);
+        expect(parseOptions([], { EDGE_SEEDS: 'off' }).seeds).toBe(false);
+        expect(() => parseOptions(['--seeds', 'maybe'], {})).toThrow('Invalid seeds');
+    });
+
     it('should take Stripe from the environment, both keys or none', () => {
         expect(parseOptions([], {})).toMatchObject({ stripe: undefined });
         expect(parseOptions([], { EDGE_STRIPE_SECRET_KEY: 'sk_test_x', EDGE_STRIPE_WEBHOOK_SECRET: 'whsec_x' }).stripe).toEqual({ secretKey: 'sk_test_x', webhookSecret: 'whsec_x' });

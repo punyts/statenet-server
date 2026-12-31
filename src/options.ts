@@ -46,6 +46,8 @@ export interface CliOptions {
     starter: 'showcase' | 'none';
     /** The agent's headless browser: ui_preview, ui_screenshot and ui_interact (docs/design/magnetic-agent-browser.md) */
     agentBrowser: boolean;
+    /** Whether this server installs the seed owners' seeds at start; one region's servers do, the others read them */
+    seeds: boolean;
     runtimeDir: string | undefined;
     publicOrigin: string | undefined;
     /** The runtime frame's origin behind a proxy, such as https://run.app.example */
@@ -226,6 +228,8 @@ Options:
                          (env EDGE_DEV_USERS, comma-separated). Loopback hosts only
   --starter <kind>       What a new workspace holds: showcase or none
                          (env EDGE_STARTER, default showcase)
+  --seeds <on|off>       Whether the server installs the seed owners' seeds at start; off for servers far
+                         from the database, which read what the near ones installed (env EDGE_SEEDS, default on)
   --agent-browser <on|off>  Whether the agent sees the app in a headless Chromium (ui_preview,
                          ui_screenshot, ui_interact) (env EDGE_AGENT_BROWSER, default on)
   --runtime-dir <dir>    The built StateUI runtime bundle (env EDGE_RUNTIME_DIR)
@@ -461,6 +465,7 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     let port = env['EDGE_PORT'] !== undefined ? parsePort(env['EDGE_PORT']) : DEFAULT_PORT;
     let runtimePort = env['EDGE_RUNTIME_PORT'] !== undefined ? parsePort(env['EDGE_RUNTIME_PORT']) : undefined;
     let starter = env['EDGE_STARTER'] !== undefined ? parseStarter(env['EDGE_STARTER']) : 'showcase';
+    let seeds = env['EDGE_SEEDS'] !== undefined ? parseSwitch('seeds', env['EDGE_SEEDS']) : true;
     let agentBrowser = env['EDGE_AGENT_BROWSER'] !== undefined ? parseSwitch('agent browser', env['EDGE_AGENT_BROWSER']) : true;
     let runtimeDir = env['EDGE_RUNTIME_DIR'];
     let publicOrigin = env['EDGE_PUBLIC_ORIGIN'] !== undefined ? parseOrigin(env['EDGE_PUBLIC_ORIGIN']) : undefined;
@@ -573,6 +578,9 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
                 break;
             case '--starter':
                 starter = parseStarter(value());
+                break;
+            case '--seeds':
+                seeds = parseSwitch('seeds', value());
                 break;
             case '--agent-browser':
                 agentBrowser = parseSwitch('agent browser', value());
@@ -706,5 +714,5 @@ export function parseOptions(argv: readonly string[], env: Readonly<Record<strin
     const statenet = meshPort === undefined ? undefined : { meshPort, ...(meshHost !== undefined && { meshHost }), ...(meshUrl !== undefined && { meshUrl }), ...(nodeId !== undefined && { nodeId }), ...(region !== undefined && { region }), ...(group !== undefined && { group }), ...(relays !== undefined && { relays }) };
     const task = (command === 'org' || command === 'assets' || command === 'bytes') && !help ? taskOf(command, words, name, org, prune, drop) : undefined;
     if (task === undefined && !help && (name !== undefined || org !== undefined)) throw new UsageError('--name and --org are for org and assets');
-    return { command, task, databaseUrl, migrate, appRole, aggregateRole, embedding, modelCache, coldBytes, recordBucket, recordRegion, recordDir: recordDir ?? join(dataDir, 'record'), dataDir, product, host, network, port, runtimePort, devUsers: flagUsers ?? envUsers, starter, agentBrowser, runtimeDir, publicOrigin, runtimeOrigin, linkedIn, secretKey, mail, vapid, mockProvider, mockAgent, model, models, effort, agentWeb, dailyBudget, internalOrg, internalBudget, admins, stripe, monthlyBudget, statenet, nodeId, out, relay, report, help };
+    return { command, task, databaseUrl, migrate, appRole, aggregateRole, embedding, modelCache, coldBytes, recordBucket, recordRegion, recordDir: recordDir ?? join(dataDir, 'record'), dataDir, product, host, network, port, runtimePort, devUsers: flagUsers ?? envUsers, starter, seeds, agentBrowser, runtimeDir, publicOrigin, runtimeOrigin, linkedIn, secretKey, mail, vapid, mockProvider, mockAgent, model, models, effort, agentWeb, dailyBudget, internalOrg, internalBudget, admins, stripe, monthlyBudget, statenet, nodeId, out, relay, report, help };
 }

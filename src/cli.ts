@@ -364,6 +364,7 @@ async function main(): Promise<void> {
         report: reporter.report,
         devUsers: options.devUsers,
         starter: options.starter,
+        installSeeds: options.seeds,
         agentBrowser: options.agentBrowser,
         ...(options.runtimeDir !== undefined && { runtimeDir: options.runtimeDir }),
         ...(options.publicOrigin !== undefined && { publicOrigin: options.publicOrigin }),
