@@ -136,6 +136,41 @@ describe('The asset routes and the asset load', () => {
         expect((await services.parts.findByName('bundles', 'synty.darkFantasy.bundle'))?.body).toMatchObject({ parts: { assets: ['synty.darkFantasy.cart', 'synty.darkFantasy.wagon'] } });
     });
 
+    it('should leave a shared pack\'s asset as an earlier package wrote it when another package carries it', async () => {
+        // Arrange
+        const services = await edge.workspaces.get((await edge.orgs.bySlug('synty'))?.workspaceId as string);
+        const folders: string[] = [];
+        const folderOf = async (source: string): Promise<string> => {
+            const folder = await mkdtemp(join(tmpdir(), 'assets-shared-'));
+            folders.push(folder);
+            await mkdir(join(folder, 'models'));
+            await writeFile(join(folder, 'models', 'peasant.glb'), glb());
+            await writeFile(join(folder, 'models', 'own.glb'), glb());
+            await writeFile(join(folder, 'manifest.json'), JSON.stringify({
+                pack: { name: source === 'POLYGON Knights 1.6.2' ? 'knights' : 'dungeon', title: source, source, prefix: 'synty' },
+                models: [
+                    { name: 'synty.generic.peasant', file: 'models/peasant.glb', title: 'Peasant', taxonomy: 'people', pack: 'generic' },
+                    { name: `synty.${source === 'POLYGON Knights 1.6.2' ? 'knights' : 'dungeon'}.own`, file: 'models/own.glb', title: 'Own', taxonomy: 'objects.props.furniture' }
+                ]
+            }));
+            return folder;
+        };
+        const dungeon = await folderOf('POLYGON Dungeon 1.10.4');
+        const knights = await folderOf('POLYGON Knights 1.6.2');
+        await runHostTask(edge, { kind: 'assets-load', org: 'synty', dir: dungeon, prune: false }, print);
+
+        // Act
+        lines.length = 0;
+        await runHostTask(edge, { kind: 'assets-load', org: 'synty', dir: knights, prune: false }, print);
+        const loaded = lines.find((line) => line.startsWith('loaded'));
+        for (const folder of folders) await rm(folder, { recursive: true, force: true });
+
+        // Assert
+        expect(loaded).toMatch(/^loaded 1 assets, 1 unchanged;/);
+        expect((await services.parts.findByName('assets', 'synty.generic.peasant'))?.body).toMatchObject({ source: 'POLYGON Dungeon 1.10.4' });
+        expect((await services.parts.findByName('assets', 'synty.knights.own'))?.body).toMatchObject({ source: 'POLYGON Knights 1.6.2' });
+    });
+
     it('should serve an asset to its org and to a granted reader, with ranges, and to no one else', async () => {
         // Arrange
         const path = '/assets/synty/synty.generic.wood/file';

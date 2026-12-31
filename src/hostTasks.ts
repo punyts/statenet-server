@@ -109,12 +109,23 @@ export async function runHostTask(server: Pick<RunningEdge, 'orgs' | 'stores' | 
 }
 
 /**
+ * The source an asset of a shared pack (another pack than the manifest's, such as Synty's generic characters) already
+ * holds: several packages carry the same shared assets, and stamping each load's package on them would rewrite them on
+ * every load. Undefined for an asset of the manifest's own pack, and for one not stored yet
+ */
+async function sharedSource(services: StateUiServices, entry: ManifestEntry, manifest: AssetManifest): Promise<string | undefined> {
+    if ((entry.pack ?? manifest.pack.name) === manifest.pack.name) return undefined;
+    const body = (await services.parts.findByName('assets', entry.name))?.body as { source?: unknown } | undefined;
+    return typeof body?.source === 'string' ? body.source : undefined;
+}
+
+/**
  * Loads a converter's output folder into a workspace (docs/design/magnetic-market.md, "Asset upload"): every source,
  * then every texture, then every model, each written as an asset through `writeFileAsset` and released, in batches of
  * `ASSET_BATCH` with the byte tier flushed between them; then, per pack, the bundle `<prefix>.<pack>.bundle` naming its
  * textures and models and `<prefix>.<pack>.sources` naming its sources, free with the pack's credit, written and
  * released. An asset already holding the same file and fields, and a bundle already naming the same assets, are left as
- * they are, so a second load, or another package of a shared pack, writes only what changed. A bundle keeps the assets
+ * they are (an asset of a shared pack keeps the source an earlier package gave it), so a second load, or another package of a shared pack, writes only what changed. A bundle keeps the assets
  * an earlier load named, unless `prune`: then each asset of the pack that came from the same package edition (its
  * `source` is the manifest's) and that the folder no longer has is removed, from the bundles and as an asset. Another
  * package's assets in a shared pack, and textures, which carry no edition, stay
@@ -141,7 +152,7 @@ export async function loadAssets(services: StateUiServices, dir: string, manifes
                     if (path !== root && !path.startsWith(root + sep)) throw new Error(`${entry.name}: its file is outside the folder`);
                     const bytes = new Uint8Array(await readFile(path));
                     const header: FileAssetHeader = { ...Object.fromEntries(FIELDS[type].filter((field) => entry[field] !== undefined).map((field) => [field, entry[field]])) };
-                    if (type !== 'texture' && header.source === undefined && manifest.pack.source !== undefined) header.source = manifest.pack.source;
+                    if (type !== 'texture' && header.source === undefined && manifest.pack.source !== undefined) header.source = (await sharedSource(services, entry, manifest)) ?? manifest.pack.source;
                     files.push({ name: entry.name, type, bytes, header });
                 }
                 const answers = await writeFileAssets(services, files);
