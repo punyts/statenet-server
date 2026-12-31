@@ -2,7 +2,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { CHAT_SOURCE, localSecretKey, localTls, seedSettings, type ServerOrg } from '@punyts/statenet/edge';
-import { sesMailer } from '@punyts/statenet/edge';
+import { ServerMail, sesDelivery } from '@punyts/statenet/edge';
 import { generateVapidKeys } from '@punyts/statenet/edge';
 import { join, resolve } from 'node:path';
 import { generateKeyPair } from '@punyts/statenet';
@@ -21,7 +21,8 @@ import { assertMigrated, createDatabase, grantAggregateRole, grantAppRole, grant
 import type { NamespaceReader } from '@punyts/statenet-pg';
 import { createFileObjectStore } from '@punyts/statenet/edge';
 import type { Embedder } from '@punyts/stateui-pg';
-import { Feedback, MockEdgeModel, StateEdgeRecords } from '@punyts/statenet/edge';
+import { Feedback, StateEdgeRecords } from '@punyts/statenet/edge';
+import { MockModelProvider } from '@punyts/stateui-app/core';
 import { OwnerNumbers } from '@punyts/statenet/node';
 import { PgEdgeRecordStorage, PgOwnerStore } from '@punyts/statenet-pg';
 import { AGGREGATE_READS, ALL_MIGRATIONS } from './storage/db.js';
@@ -369,14 +370,14 @@ async function main(): Promise<void> {
         providers,
         allowHttpProviders: mock !== undefined,
         secretKey: await secretKey(),
-        ...(options.mail !== undefined && { mailer: sesMailer(options.mail) }),
+        ...(options.mail !== undefined && { mailer: new ServerMail({ delivery: sesDelivery({ region: options.mail.region }), from: options.mail.from, service: options.mail.service }) }),
         ...(options.vapid !== undefined && { vapid: options.vapid }),
         ...(options.statenet !== undefined && { statenet: options.statenet }),
         ...(options.stripe !== undefined && { payments: { stripe: options.stripe } }),
         ...(options.admins.length > 0 && { admins: options.admins }),
         ...(serverOrgs.length > 0 && { serverOrgs }),
         // The model apps ask (`$.functions.host.ask`): Claude, or with the mock agent an empty answer and no API call
-        model: options.mockAgent ? new MockEdgeModel(() => ({})) : new ClaudeAskModel(),
+        model: options.mockAgent ? new MockModelProvider(() => ({})) : new ClaudeAskModel(),
         agent: { make: magneticAgent({ ...(options.mockAgent && { model: new MockAgentModel() }), modelName: options.model, ...(options.models !== undefined && { models: options.models }), effort: options.effort }), web: options.agentWeb, budgets: { dailyPerUser: options.dailyBudget, monthly: options.monthlyBudget } }
     });
     for (const provider of server.signIn.providers) process.stderr.write(`statenet-server: ${provider.name} redirect URI ${server.signIn.redirectUri(provider.name)}\n`);

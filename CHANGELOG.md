@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **The SES mail and the Chromium printer behind the hard IP primitives.** The command sends mail through `ServerMail` over `sesDelivery`, the mock agent answers `ask` with `MockModelProvider`, and `chromiumPrinter` is an `EdgePrinter` (`pdf(page)`, sized by `pageSize`). Tests: `src/mail/mail.test.ts` and `src/server/feedback.test.ts` read the sent `MailMessage`s.
 - **A Data page setting with an empty change log and retention.** `src/server/dataChanges.test.ts` saves one and checks the retention is kept.
 - **A host task does not sweep bytes.** `startPgEdge` takes `byteSweeps: false`, which the host task passes, so a load into a large org no longer reads all its namespaces after every batch; the servers sweep. Covered by statenet's `ByteCollection.test.ts`.
 - **The byte collection reads the workspace's namespaces 32 at a time.** Fix: `states` read every namespace from the record one after another, so a sweep of an org of 30,000 parts took about 12 minutes, and a server or a host task that stopped waited for it. Covered by `src/storage/workspace/workspaceStorage.test.ts`.

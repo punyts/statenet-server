@@ -1,6 +1,6 @@
 import type { Frame, Page } from 'playwright';
-import { PAPER_POINTS, PrintFailed } from '@punyts/statenet/edge';
-import type { EdgePrinter, PrintRequest, PrintSignIn } from '@punyts/statenet/edge';
+import { PrintFailed, pageSize } from '@punyts/stateui-app/core';
+import type { EdgePage, EdgePrinter } from '@punyts/statenet/edge';
 import type { SharedChromium } from '@punyts/stateui-mcp';
 import { imagePdf } from './imagePdf.js';
 import type { ImageSheet } from './imagePdf.js';
@@ -114,11 +114,10 @@ async function sheetAt(frame: Frame, index: number) {
  */
 export function chromiumPrinter(chromium: SharedChromium): EdgePrinter {
     return {
-        print: async (workspaceId: string, request: PrintRequest, signIn: () => PrintSignIn, signal?: AbortSignal): Promise<Uint8Array> => {
-            const portrait = PAPER_POINTS[request.paper];
-            const paper = request.landscape ? { width: portrait.height, height: portrait.width } : portrait;
-            const source = chromium.source(workspaceId, async (context) => {
-                await context.addCookies([{ ...signIn(), httpOnly: true, sameSite: 'Strict' }]);
+        pdf: async (request: EdgePage, signal?: AbortSignal): Promise<Uint8Array> => {
+            const paper = pageSize(request.paper, request.landscape);
+            const source = chromium.source(request.workspaceId, async (context) => {
+                await context.addCookies([{ ...request.signIn(), httpOnly: true, sameSite: 'Strict' }]);
             });
             // the paper's width in CSS pixels (96 a inch), so the node lays out as on paper
             const page = await source.newPage({ width: Math.round((paper.width * 96) / 72), height: Math.round((paper.height * 96) / 72) });

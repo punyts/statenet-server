@@ -41,6 +41,7 @@
         "@punyts/state-sync": "^0.8.0",
         "@punyts/statenet": "^0.1.0",
         "@punyts/statenet-pg": "^0.1.0",
+        "@punyts/stateui-app": "^0.1.0",
         "@punyts/stateui-components": "^0.1.0",
         "@punyts/stateui-mcp": "^0.1.0",
         "@punyts/stateui-pg": "^0.1.0"

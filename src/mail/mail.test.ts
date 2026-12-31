@@ -3,8 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { edgeTestDatabase } from '../testing/testDb.js';
-import { collection, inviteMessage, memoryMailer, signInMessage } from '@punyts/statenet/edge';
-import type { InviteMail, Mailer } from '@punyts/statenet/edge';
+import { memoryDelivery } from '@punyts/stateui-app/core';
+import { ServerMail, collection, inviteMessage, signInMessage } from '@punyts/statenet/edge';
 import { editAccount, startTestEdge } from '../testing/edge.js';
 import type { TestEdge } from '../testing/edge.js';
 import { TEST_SYSTEM_SEED } from '../testing/product.js';
@@ -60,16 +60,20 @@ describe('Invites emailed by the server', () => {
     let magnetic: TestEdge;
     let alice: string;
     let aliceId: string;
-    const mailer = memoryMailer();
+    const delivery = memoryDelivery();
     let failing = false;
-    // Sends through the memory mailer, or fails while failing is on, as a refused SES send would
-    const switchable: Mailer = {
-        invite: async (mail: InviteMail) => {
-            if (failing) throw new Error('MessageRejected: Email address is not verified');
-            await mailer.invite(mail);
+    // Sends through the memory delivery, or fails while failing is on, as a refused SES send would
+    const switchable = new ServerMail({
+        delivery: {
+            send: async (message) => {
+                if (failing) throw new Error('MessageRejected: Email address is not verified');
+                await delivery.send(message);
+            }
         },
-        signInLink: (mail) => mailer.signInLink(mail)
-    };
+        from: 'noreply@magnetic.test',
+        service: 'Magnetic'
+    });
+    const signInsSent = () => delivery.sent.filter((message) => message.text.includes('/signin/link/'));
 
     const send = (path: string, body: unknown): Promise<Response> =>
         fetch(`${magnetic.origin}${path}`, { method: 'POST', redirect: 'manual', headers: { Cookie: alice, Origin: magnetic.origin, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
@@ -100,10 +104,10 @@ describe('Invites emailed by the server', () => {
 
         // Assert
         expect(mailed.mailed).toBe(true);
-        expect(mailer.sent).toEqual([{ to: 'ada@example.com', orgName: 'Acme', inviterName: 'alice', role: 'builder', link: mailed.link, expiresAt: expect.any(String), language: 'en' }]);
+        expect(delivery.sent).toEqual([expect.objectContaining({ from: 'noreply@magnetic.test', to: ['ada@example.com'], text: expect.stringContaining(mailed.link) })]);
         expect(unmailed.status).toBe(201);
         expect(unmailedBody).toMatchObject({ mailed: false, link: expect.stringContaining('/invites/') });
-        expect(mailer.sent).toHaveLength(1);
+        expect(delivery.sent).toHaveLength(1);
     });
 
     it('should mail a sign-in link only to an account with the address verified, say the same either way, and mail at most three in ten minutes', async () => {
@@ -117,7 +121,7 @@ describe('Invites emailed by the server', () => {
         const unknown = await ask('nobody@example.com');
         const unknownPage = await unknown.text();
         const invalid = await ask('not-an-address');
-        const link = mailer.signInSent[0]?.link as string;
+        const link = /https?:\/\/\S+\/signin\/link\/[A-Za-z0-9_-]{43}/.exec(signInsSent()[0]?.text ?? '')?.[0] as string;
         const token = link.split('/').at(-1) as string;
         const confirm = await fetch(link, { redirect: 'manual' });
         const used = await fetch(`${magnetic.origin}/signin/link`, { method: 'POST', redirect: 'manual', headers: { Origin: magnetic.origin, 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token }).toString() });
@@ -131,11 +135,11 @@ describe('Invites emailed by the server', () => {
         expect(unknownPage).toContain('If an account uses nobody@example.com, we sent it a link to sign in.');
         expect(invalid.status).toBe(400);
         expect(link).toMatch(/\/signin\/link\/[A-Za-z0-9_-]{43}$/);
-        expect(mailer.signInSent[0]).toMatchObject({ to: 'alice@example.com', minutes: expect.any(Number), language: 'en' });
+        expect(signInsSent()[0]?.to).toEqual(['alice@example.com']);
         expect(confirm.status).toBe(200);
         expect(used.status).toBe(303);
         expect((await magnetic.sessions.find(session.split('=')[1] as string))?.userId).toBe(aliceId);
-        expect(mailer.signInSent).toHaveLength(3);
+        expect(signInsSent()).toHaveLength(3);
     });
 });
 
@@ -152,7 +156,8 @@ describe("The server's own orgs", () => {
 
     it('should make the company org with its budget, and invite and email each admin once as an owner', async () => {
         // Arrange
-        const mailer = memoryMailer();
+        const delivery = memoryDelivery();
+        const mailer = new ServerMail({ delivery, from: 'noreply@magnetic.test', service: 'Magnetic' });
         const serverOrgs = [{ slug: 'acme', pages: true as const, monthlyBudget: 50 }];
         const record = memoryObjectStore();
         const start = (): Promise<TestEdge> => startTestEdge({ record, systemSeed: TEST_SYSTEM_SEED, database: test.db, host: '127.0.0.1', port: 0, report: silent, starter: 'none', browser: noClient, mailer, admins: ['owner@example.com'], serverOrgs });
@@ -169,10 +174,9 @@ describe("The server's own orgs", () => {
         // Assert
         expect(acme?.name).toBe('acme');
         expect(acmePolicy).toMatchObject({ monthlyBudget: 50 });
-        expect(mailer.sent.map((mail) => [mail.to, mail.orgName, mail.inviterName, mail.role])).toEqual([
-            ['owner@example.com', 'acme', 'Magnetic', 'owner']
-        ]);
-        expect(mailer.sent[0]?.link).toMatch(/\/invites\/[A-Za-z0-9_-]{43}$/);
+        expect(delivery.sent.map((message) => message.to)).toEqual([['owner@example.com']]);
+        expect(delivery.sent[0]?.text).toMatch(/Magnetic[\s\S]*acme/);
+        expect(delivery.sent[0]?.text).toMatch(/\/invites\/[A-Za-z0-9_-]{43}\s/);
         expect(invites.map((invite) => invite['createdBy'] ?? null)).toEqual([null]);
     });
 });

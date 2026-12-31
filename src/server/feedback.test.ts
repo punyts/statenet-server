@@ -1,7 +1,8 @@
 import type { PreviewBrowser } from '@punyts/statenet/stateui';
 import type { TestDatabase } from '@punyts/statenet-pg/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { FEEDBACK_PER_HOUR, feedbackMessage, memoryMailer } from '@punyts/statenet/edge';
+import { memoryDelivery } from '@punyts/stateui-app/core';
+import { FEEDBACK_PER_HOUR, ServerMail, feedbackMessage } from '@punyts/statenet/edge';
 import { edgeTestDatabase } from '../testing/testDb.js';
 import { editAccount, startTestEdge } from '../testing/edge.js';
 import type { TestEdge } from '../testing/edge.js';
@@ -30,7 +31,8 @@ describe("The editor's bug button over HTTP", () => {
     let bob: string;
     let aliceId: string;
     let appId: string;
-    const mailer = memoryMailer();
+    const delivery = memoryDelivery();
+    const mailer = new ServerMail({ delivery, from: 'noreply@magnetic.example', service: 'Magnetic' });
     const send = (path: string, cookie: string, method: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> =>
         fetch(`${magnetic.origin}${path}`, {
             method,
@@ -79,8 +81,11 @@ describe("The editor's bug button over HTTP", () => {
         expect(response.status).toBe(200);
         const [entry] = await magnetic.stores.feedback.latest();
         expect(entry).toMatchObject({ kind: 'feature', text: 'Let me undo a change\nfrom the chat', userId: aliceId, userName: 'alice', email: 'alice@example.com', appId, appName: 'tickets', context: { size: 'phone', language: 'en' }, userAgent: 'TestBrowser/1.0' });
-        await expect.poll(() => mailer.feedbackSent.length).toBe(1);
-        expect(mailer.feedbackSent[0]).toMatchObject({ to: 'feedback@magnetic.example', kind: 'feature', fromName: 'alice', fromEmail: 'alice@example.com', appName: 'tickets', context: { size: 'phone', language: 'en', app: appId, browser: 'TestBrowser/1.0' } });
+        await expect.poll(() => delivery.sent.length).toBe(1);
+        expect(delivery.sent[0]).toMatchObject({ to: ['feedback@magnetic.example'], replyTo: ['alice@example.com'], subject: expect.stringContaining('feature request') });
+        expect(delivery.sent[0]?.text).toContain('Feature request from alice <alice@example.com>, in the app tickets');
+        expect(delivery.sent[0]?.text).toContain(`app: ${appId}`);
+        expect(delivery.sent[0]?.text).toContain('browser: TestBrowser/1.0');
     });
 
     it('should refuse an empty message, an unknown kind, someone who may not edit the app, and too many in an hour', async () => {
